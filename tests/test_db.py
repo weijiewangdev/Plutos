@@ -24,6 +24,17 @@ def test_assets_roundtrip(db_path):
     assert [a["name"] for a in db.get_assets(db_path)] == ["Giro"]
 
 
+def test_update_asset_changes_only_that_entry(db_path):
+    db.add_asset("Giro", "Bankkonto", 100, db_path)
+    db.add_asset("ETF", "Depot", 500, db_path)
+    etf = next(a for a in db.get_assets(db_path) if a["name"] == "ETF")
+    db.update_asset(etf["id"], "MSCI World", "Depot", 650, db_path)
+    assets = {a["name"]: (a["category"], a["value"]) for a in db.get_assets(db_path)}
+    assert assets == {"MSCI World": ("Depot", 650.0), "Giro": ("Bankkonto", 100.0)}
+    with pytest.raises(sqlite3.IntegrityError):
+        db.update_asset(etf["id"], "MSCI World", "Depot", -5, db_path)
+
+
 def test_debts_roundtrip(db_path):
     db.add_debt("Handy", "Ratenkauf", 600, db_path)
     db.add_debt("Dispo", "Dispo", 900, db_path)

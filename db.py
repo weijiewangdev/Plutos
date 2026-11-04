@@ -107,6 +107,15 @@ def get_assets(db_path=DB_PATH):
     return [dict(row) for row in rows]
 
 
+def update_asset(asset_id, name, category, value, db_path=DB_PATH):
+    """Ändert Name, Kategorie und Wert eines bestehenden Vermögenswerts."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            "UPDATE assets SET name = ?, category = ?, value = ? WHERE id = ?",
+            (name, category, value, asset_id),
+        )
+
+
 def delete_asset(asset_id, db_path=DB_PATH):
     """Löscht einen Vermögenswert anhand seiner id."""
     with _connect(db_path) as conn:

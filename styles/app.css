@@ -129,21 +129,86 @@
 .bar > div { height: 100%; border-radius: var(--radius-pill); background: var(--gradient-progress); }
 .bar.big { height: 26px; }
 
-/* --- Listeneinträge (Vermögen und Schulden) --------------------------------- */
-.asset-row {
+/* --- Kategorie-Icon und -Etikett (--c = Kategoriefarbe, wird im HTML gesetzt) -- */
+.cat-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--c) 22%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+    font-size: 1.25rem;
+}
+.cat-pill {
+    display: inline-block;
+    margin-top: 2px;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--c) 18%, transparent);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+}
+
+/* --- Kategorie-Kacheln unter dem Donut ------------------------------------- */
+.cat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: var(--space-3);
+}
+.cat-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-top: 3px solid var(--c);
+    border-radius: var(--radius-lg);
+    padding: var(--space-3) var(--space-4);
+}
+.cat-head  { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); }
+.cat-head .cat-icon { width: 2rem; height: 2rem; font-size: 1rem; }
+.cat-value { font-size: var(--font-size-lg); font-weight: var(--font-weight-bold); margin-top: var(--space-2); white-space: nowrap; }
+.cat-share { background: var(--color-border); border-radius: var(--radius-pill); height: 6px; overflow: hidden; margin-top: var(--space-2); }
+.cat-share > div { height: 100%; background: var(--c); border-radius: var(--radius-pill); }
+.cat-note  { color: var(--color-muted); font-size: var(--font-size-xs); margin-top: var(--space-1); }
+
+/* --- Einträge der Vermögens- und Schuldenliste ------------------------------ */
+.entry-card {
     display: flex;
     align-items: center;
     gap: var(--space-3);
     background: var(--color-surface);
     border: 1px solid var(--color-border);
-    border-left: 6px solid var(--c);   /* --c = Kategoriefarbe, wird pro Eintrag gesetzt */
+    border-left: 5px solid var(--c);
     border-radius: var(--radius-md);
-    padding: var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    /* Streamlit zieht Markdown-Blöcke unten um 1rem hoch (für Absätze gedacht).
+       Dieser Abstand gleicht das aus, sonst ragt die Karte aus ihrer Zeile und die Abstände springen. */
+    margin-bottom: var(--space-4);
 }
-.asset-row .emoji { font-size: 1.5rem; }
-.asset-row .name  { font-weight: var(--font-weight-semibold); }
-.asset-row .cat   { color: var(--color-muted); font-size: var(--font-size-sm); }
-.asset-row .val   { margin-left: auto; font-weight: var(--font-weight-bold); }
+.entry-main  { min-width: 0; flex: 1; }   /* min-width: 0 erlaubt das Kürzen langer Namen */
+.entry-name   {
+    font-weight: var(--font-weight-semibold);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;                /* zu lange Namen enden mit "…" */
+}
+.entry-amount { text-align: right; }
+.entry-value  { font-weight: var(--font-weight-bold); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entry-note   { color: var(--color-muted); font-size: var(--font-size-xs); }
+/* Handy: weniger Innenabstand, und Namen dürfen auf zwei Zeilen umbrechen statt früh abgeschnitten zu werden */
+@media (max-width: 600px) {
+    .entry-card { gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+    .entry-card .cat-icon { width: 2rem; height: 2rem; font-size: 1rem; }
+    .entry-name {
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow-wrap: anywhere;
+        font-size: var(--font-size-sm);
+    }
+}
 
 /* --- XP-Leiste und Level-Stufen --------------------------------------------- */
 .xp-panel {

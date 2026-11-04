@@ -9,6 +9,9 @@ Sparziel und steigst dabei Level auf und sammelst Abzeichen.
 - **Vermögen erfassen:** Name, Kategorie und aktueller Wert. Kategorien: Bankkonto, Depot,
   Krypto, Sammelkarten, Sneaker, Kleidung, Collectibles, Auto
 - **Nettovermögen** gesamt und pro Kategorie, mit Donut-Diagramm
+- **Vermögensliste als Karten:** pro Eintrag Kategorie-Icon, Name, Kategorie-Etikett, Wert und
+  Anteil, dazu ✏️ **Bearbeiten** (Fenster mit vorausgefülltem Formular) und 🗑️ **Löschen**
+  (mit Rückfrage, damit nichts aus Versehen verschwindet)
 - **Sparziel:** Zielbetrag und monatliche Sparrate eingeben. Die App berechnet, wie viele
   Monate es noch dauert und in welchem Monat du das Ziel erreichst, und zeigt einen
   Fortschrittsbalken
@@ -151,8 +154,11 @@ festen Farben und keine undefinierten Variablen enthält.
 | `bg` / `surface` / `border` | `#0F1020` / `#1C1D3A` / `#2E2F55` | Hintergrund, Karten, Rahmen |
 | `text` / `muted` | `#F4F4FF` / `#A5A6D6` | Haupttext, Nebentext |
 
-Jede Vermögenskategorie hat zusätzlich eine feste Farbe (`CATEGORY_COLORS`). Rot ist
-den Schulden vorbehalten und kommt bei keiner Kategorie vor.
+Jede Vermögenskategorie hat zusätzlich eine feste Farbe (`CATEGORY_COLORS` in `theme.py`)
+und ein festes Icon (`CATEGORIES` in `logic.py`). Beide werden überall gleich benutzt: im
+Donut-Diagramm, auf den Kategorie-Kacheln (farbige Oberkante und Anteilsbalken) und auf den
+Karten der Vermögensliste (farbiger Rand, eingefärbtes Icon, Etikett). Ein Test prüft, dass
+jede Kategorie eine Farbe hat. Rot ist den Schulden vorbehalten und kommt bei keiner Kategorie vor.
 
 **Schrift:** Poppins (400, 600, 800), Größen `xs` 0,75 rem bis `2xl` 2,2 rem.
 **Abstände:** 4er-Raster, `space-1` 4 px bis `space-6` 32 px.
@@ -168,7 +174,7 @@ Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
 | `logic.py` | Reine Rechenlogik: Vermögen, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Level, Abzeichen, Euro-Formatierung |
-| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen und löschen, Sparziel speichern |
+| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern (Vermögen) und löschen, Sparziel speichern |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |
 | `theme.py` | Designsystem: Farben, Schrift, Abstände, Radien, Schatten als Tokens |

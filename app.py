@@ -77,6 +77,62 @@ def change_text(current, previous, today):
     return f"{text} seit {since}"
 
 
+def category_icon_html(icon, color):
+    """Icon in einem Kästchen, das in der Kategoriefarbe eingefärbt ist."""
+    return f'<span class="cat-icon" style="--c:{color}">{icon}</span>'
+
+
+def entry_card_html(icon, color, name, category, amount_text, note=""):
+    """Eine Karte für einen Eintrag der Vermögens- oder Schuldenliste.
+
+    Farbe und Icon kommen immer aus derselben Quelle (logic.CATEGORIES und
+    theme.CATEGORY_COLORS), damit eine Kategorie überall gleich aussieht.
+    """
+    # html.escape schützt davor, dass ein Name wie "<script>" als HTML ausgeführt wird.
+    return (
+        f'<div class="entry-card" style="--c:{color}">{category_icon_html(icon, color)}'
+        f'<div class="entry-main"><div class="entry-name">{html.escape(name)}</div>'
+        f'<span class="cat-pill">{category}</span></div>'
+        f'<div class="entry-amount"><div class="entry-value">{amount_text}</div>'
+        f'<div class="entry-note">{note}</div></div></div>'
+    )
+
+
+@st.dialog("Vermögenswert bearbeiten")
+def edit_asset_dialog(asset):
+    """Fenster mit einem vorausgefüllten Formular. Speichern schließt es durch den Neustart."""
+    with st.form(f"edit_asset_{asset['id']}"):
+        new_name = st.text_input("Name", value=asset["name"])
+        categories = list(logic.CATEGORIES)
+        new_category = st.selectbox(
+            "Kategorie", categories, index=categories.index(asset["category"]),
+            format_func=lambda c: f"{logic.CATEGORIES[c]} {c}",
+        )
+        new_value = st.number_input("Aktueller Wert (€)", min_value=0.0, step=10.0, format="%.2f",
+                                    value=float(asset["value"]))
+        saved = st.form_submit_button("💾 Speichern", type="primary", width="stretch")
+    if saved:
+        if not new_name.strip():
+            st.error("Bitte gib einen Namen ein.")
+        else:
+            db.update_asset(asset["id"], new_name.strip(), new_category, new_value)
+            st.session_state["flash"] = f"{logic.CATEGORIES[new_category]} {new_name.strip()} gespeichert"
+            st.rerun()
+
+
+@st.dialog("Wirklich löschen?")
+def confirm_delete_dialog(label, delete_function, entry_id):
+    """Fragt einmal nach, bevor ein Eintrag endgültig gelöscht wird."""
+    st.write(f"**{label}** wird endgültig gelöscht.")
+    cancel, confirm = st.columns(2)
+    if cancel.button("Abbrechen", width="stretch"):
+        st.rerun()
+    if confirm.button("🗑️ Löschen", type="primary", width="stretch"):
+        delete_function(entry_id)
+        st.session_state["flash"] = f"{label} gelöscht"
+        st.rerun()
+
+
 # ---------------------------------------------------------------------------
 # Daten laden
 # ---------------------------------------------------------------------------
@@ -316,38 +372,41 @@ with tab_assets:
             )
             st.plotly_chart(fig, width="stretch")
 
-            # Kategorien-Summen als kleine Karten
-            columns = st.columns(min(len(labels), 4))
-            for i, cat in enumerate(sorted(labels, key=by_category.get, reverse=True)):
-                with columns[i % len(columns)]:
-                    # Anteil am Vermögen ohne Schulden, sonst ergäbe die Summe mehr als 100 %
-                    share = by_category[cat] / assets_total if assets_total else 0
-                    card(f"{logic.CATEGORIES[cat]} {cat}", logic.format_eur(by_category[cat]),
-                         f"{share:.0%} vom Vermögen", compact=True)
-                    st.write("")
+            # Kategorien-Summen als Kacheln, jede in ihrer Kategoriefarbe.
+            # Anteil am Vermögen ohne Schulden, sonst ergäbe die Summe mehr als 100 %.
+            tiles = []
+            for cat in sorted(labels, key=by_category.get, reverse=True):
+                color = theme.CATEGORY_COLORS[cat]
+                share = by_category[cat] / assets_total if assets_total else 0
+                tiles.append(
+                    f'<div class="cat-card" style="--c:{color}">'
+                    f'<div class="cat-head">{category_icon_html(logic.CATEGORIES[cat], color)}'
+                    f'<span>{cat}</span></div>'
+                    f'<div class="cat-value">{logic.format_eur(by_category[cat])}</div>'
+                    f'<div class="cat-share"><div style="width:{share * 100:.1f}%"></div></div>'
+                    f'<div class="cat-note">{share:.0%} vom Vermögen</div></div>'
+                )
+            st.markdown(f'<div class="cat-grid">{"".join(tiles)}</div>', unsafe_allow_html=True)
 
     st.subheader("Deine Vermögenswerte")
     if not assets:
         st.caption("Hier erscheinen deine Einträge.")
     for asset in assets:
-        row, button = st.columns([12, 1], vertical_alignment="center")
-        with row:
-            color = theme.CATEGORY_COLORS[asset["category"]]
-            # html.escape schützt davor, dass ein Name wie "<script>" als HTML ausgeführt wird.
+        share = asset["value"] / assets_total if assets_total else 0
+        # Eine waagrechte Zeile: links die Karte (nimmt den Platz), rechts die beiden Buttons.
+        # wrap=False hält die Buttons auch auf dem Handy neben der Karte.
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
             st.markdown(
-                f'<div class="asset-row" style="--c:{color}">'
-                f'<span class="emoji">{logic.CATEGORIES[asset["category"]]}</span>'
-                f'<div><div class="name">{html.escape(asset["name"])}</div>'
-                f'<div class="cat">{asset["category"]}</div></div>'
-                f'<span class="val">{logic.format_eur(asset["value"])}</span></div>',
-                unsafe_allow_html=True,
+                entry_card_html(logic.CATEGORIES[asset["category"]], theme.CATEGORY_COLORS[asset["category"]],
+                                asset["name"], asset["category"], logic.format_eur(asset["value"]),
+                                f"{share:.0%}"),
+                unsafe_allow_html=True, width="stretch",
             )
-        with button:
             # Jeder Button braucht einen eindeutigen key, sonst verwechselt Streamlit sie.
+            if st.button("✏️", key=f"edit_{asset['id']}", help="Bearbeiten"):
+                edit_asset_dialog(asset)
             if st.button("🗑️", key=f"del_{asset['id']}", help="Löschen"):
-                db.delete_asset(asset["id"])
-                st.session_state["flash"] = f"{asset['name']} gelöscht"
-                st.rerun()
+                confirm_delete_dialog(asset["name"], db.delete_asset, asset["id"])
 
 # ---------------------------------------------------------------------------
 # Tab 2: Schulden erfassen und anzeigen
@@ -392,21 +451,14 @@ with tab_debts:
         if not debts:
             st.success("Keine Schulden erfasst. Stark! 💪")
         for debt in debts:
-            row, button = st.columns([12, 1], vertical_alignment="center")
-            with row:
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
                 st.markdown(
-                    f'<div class="asset-row" style="--c:{theme.DEBT_COLOR}">'
-                    f'<span class="emoji">{logic.DEBT_CATEGORIES[debt["category"]]}</span>'
-                    f'<div><div class="name">{html.escape(debt["name"])}</div>'
-                    f'<div class="cat">{debt["category"]}</div></div>'
-                    f'<span class="val">− {logic.format_eur(debt["amount"])}</span></div>',
-                    unsafe_allow_html=True,
+                    entry_card_html(logic.DEBT_CATEGORIES[debt["category"]], theme.DEBT_COLOR,
+                                    debt["name"], debt["category"], f"− {logic.format_eur(debt['amount'])}"),
+                    unsafe_allow_html=True, width="stretch",
                 )
-            with button:
                 if st.button("🗑️", key=f"del_debt_{debt['id']}", help="Löschen"):
-                    db.delete_debt(debt["id"])
-                    st.session_state["flash"] = f"{debt['name']} gelöscht"
-                    st.rerun()
+                    confirm_delete_dialog(debt["name"], db.delete_debt, debt["id"])
 
 # ---------------------------------------------------------------------------
 # Tab 3: Sparziel
