@@ -8,6 +8,9 @@ __pycache__/
 # Lokale Datenbank mit deinen persönlichen Finanzdaten: gehört nicht ins Repo!
 *.db
 
+# Geheimnisse (API-Key). Nur .env.example kommt ins Repo.
+.env
+
 # Editor- und Tool-Einstellungen
 .claude/
 .vscode/

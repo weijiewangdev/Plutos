@@ -10,6 +10,7 @@ import html
 import plotly.graph_objects as go
 import streamlit as st
 
+import assistant
 import db
 import logic
 
@@ -129,7 +130,7 @@ with col3:
     card("Abzeichen", f"🏅 {unlocked} / 6", "Schalte alle frei!")
 
 st.write("")
-tab_assets, tab_goal = st.tabs(["💰 Vermögen", "🎯 Sparziel"])
+tab_assets, tab_goal, tab_chat = st.tabs(["💰 Vermögen", "🎯 Sparziel", "🤖 Assistent"])
 
 # ---------------------------------------------------------------------------
 # Tab 1: Vermögen erfassen und anzeigen
@@ -290,3 +291,86 @@ with tab_goal:
                 f'<div class="title">{title}</div><div class="desc">{desc}</div></div>',
                 unsafe_allow_html=True,
             )
+
+# ---------------------------------------------------------------------------
+# Tab 3: KI-Assistent
+# ---------------------------------------------------------------------------
+TOOL_LABELS = {
+    "berechne_monate_bis_betrag": "Monate bis zum Betrag",
+    "berechne_noetige_sparrate": "Nötige Sparrate",
+}
+EXAMPLE_QUESTIONS = [
+    "Wie lange brauche ich noch bis 50.000 €?",
+    "Wie ist mein Vermögen verteilt?",
+    "Wie viel muss ich sparen, um mein Ziel in 12 Monaten zu schaffen?",
+]
+
+# session_state überlebt die Neustarts des Skripts, aber nicht das Neuladen der Seite.
+# Zwei Listen: der Verlauf im Format der API und das, was im Chat angezeigt wird.
+st.session_state.setdefault("chat_api_history", [])
+st.session_state.setdefault("chat_display", [])
+
+
+def show_chat_message(message):
+    with st.chat_message(message["role"], avatar="🧑" if message["role"] == "user" else "🤖"):
+        st.markdown(message["text"])
+        if message.get("tool_calls"):
+            with st.expander("🧮 So hat die App gerechnet"):
+                for name, tool_input, result in message["tool_calls"]:
+                    st.markdown(f"**{TOOL_LABELS.get(name, name)}**")
+                    st.json({"eingabe": tool_input, "ergebnis": result}, expanded=False)
+
+
+with tab_chat:
+    st.subheader("🤖 Dein Finanzassistent")
+    st.caption("Fragen zu deinen Zahlen in der App. Keine Anlageberatung. "
+               "Deine erfassten Daten werden dafür an die Claude API gesendet.")
+
+    key_missing = not assistant.has_api_key()
+    if key_missing:
+        st.warning(
+            "**Kein API-Key gefunden.** So richtest du den Assistenten ein:\n\n"
+            "1. Kopiere die Datei `.env.example` und nenne die Kopie `.env`.\n"
+            "2. Trage deinen Schlüssel ein: `ANTHROPIC_API_KEY=sk-ant-...`\n"
+            "3. Starte die App neu.\n\n"
+            "Einen Schlüssel bekommst du unter platform.claude.com.",
+            icon="🔑",
+        )
+
+    chat_box = st.container(height=480, border=True)
+    with chat_box:
+        if not st.session_state["chat_display"]:
+            st.markdown("👋 Hi! Frag mich zum Beispiel:")
+        for message in st.session_state["chat_display"]:
+            show_chat_message(message)
+
+    # Beispielfragen als Buttons. Ein Klick wirkt wie eine getippte Frage.
+    question = None
+    example_columns = st.columns(len(EXAMPLE_QUESTIONS))
+    for column, example in zip(example_columns, EXAMPLE_QUESTIONS):
+        if column.button(example, disabled=key_missing, width="stretch"):
+            question = example
+
+    typed = st.chat_input("Stell deine Frage …", disabled=key_missing)
+    question = typed or question
+
+    if question:
+        user_message = {"role": "user", "text": question}
+        with chat_box:
+            show_chat_message(user_message)
+            with st.spinner("Denke nach …"):
+                try:
+                    answer = assistant.ask(question, st.session_state["chat_api_history"], assets, goal)
+                except Exception as error:  # alle Fehler landen als verständliche Meldung im Chat
+                    answer = None
+                    st.error(assistant.friendly_error(error))
+        if answer:
+            reply = {"role": "assistant", "text": answer.text, "tool_calls": answer.tool_calls}
+            st.session_state["chat_display"] += [user_message, reply]
+            with chat_box:
+                show_chat_message(reply)
+
+    if st.session_state["chat_display"] and st.button("🧹 Chat leeren"):
+        st.session_state["chat_api_history"] = []
+        st.session_state["chat_display"] = []
+        st.rerun()

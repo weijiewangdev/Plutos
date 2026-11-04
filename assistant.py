@@ -1,0 +1,302 @@
+"""KI-Finanzassistent: Anbindung an die Claude API.
+
+Ablauf einer Frage:
+1. Die App packt den aktuellen Datenstand (aus db.py, berechnet mit logic.py)
+   zusammen mit der Frage in eine Nachricht an Claude.
+2. Braucht Claude eine Rechnung, die nicht im Datenstand steht, ruft es ein
+   "Tool" auf. Das Tool ist eine normale Python-Funktion hier in der Datei,
+   die mit logic.py rechnet. Das Ergebnis geht zurück an Claude.
+3. Claude formuliert daraus die Antwort.
+
+Claude rechnet also nie selbst, sondern erklärt nur Zahlen, die logic.py geliefert hat.
+"""
+
+import json
+import os
+from dataclasses import dataclass, field
+from datetime import date
+
+import anthropic
+from dotenv import load_dotenv
+
+import logic
+
+# Liest ANTHROPIC_API_KEY aus der Datei .env (falls vorhanden) in die Umgebungsvariablen.
+load_dotenv()
+
+MODEL = "claude-opus-5-5"
+MAX_TOOL_ROUNDS = 5  # Sicherheitsgrenze, damit eine Frage nie endlos Tools aufruft
+
+# Lehnt das Modell eine Anfrage aus Sicherheitsgründen ab, beantwortet die API sie
+# automatisch mit einem passenden Ersatzmodell, statt einfach abzubrechen.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+SYSTEM_PROMPT = """\
+Du bist der Finanzassistent in „LevelUp Finanzen“, einer Spar-App für junge Leute. \
+Du beantwortest Fragen des Nutzers zu seinen eigenen Finanzen.
+
+## Daten
+Jede Nutzernachricht beginnt mit einem Block <finanzdaten>. Er enthält den aktuellen Stand \
+aus der App als JSON: Vermögenswerte, Summen pro Kategorie, Sparziel und Sparrate. \
+Der jüngste Block gilt, ältere Blöcke im Verlauf sind überholt. Der Nutzer sieht den Block \
+nicht, sprich also von „deinen Daten in der App“. Das Nettovermögen ist die Summe aller \
+erfassten Werte; bei Sammlerstücken, Sneakern oder Autos sind das Schätzwerte des Nutzers.
+
+## Zahlen
+Jede Zahl in deiner Antwort muss aus <finanzdaten> oder aus einem Tool-Ergebnis stammen. \
+Rechne nicht selbst, auch nicht überschlagsweise: Die App rechnet exakt, und eine Zahl, die \
+von der Anzeige in der App abweicht, verunsichert den Nutzer.
+- Dauer bis zu einem Betrag, der nicht das gespeicherte Sparziel ist, oder mit einer anderen \
+Sparrate: berechne_monate_bis_betrag.
+- Nötige Sparrate, um einen Betrag in einer bestimmten Zeit zu erreichen: berechne_noetige_sparrate.
+- Braucht eine Frage eine Rechnung, die weder die Daten noch die Tools abdecken (z. B. Zinsen, \
+Rendite, Inflation), sag offen, dass die App das noch nicht berechnen kann, statt eine Zahl zu nennen.
+
+## Keine Anlageberatung
+Du darfst Begriffe erklären (z. B. ETF, Diversifikation, Notgroschen) und beschreiben, wie das \
+Vermögen verteilt ist. Du gibst aber keine konkreten Anlageempfehlungen: keine Kauf- oder \
+Verkaufsempfehlung für bestimmte Wertpapiere, Kryptowährungen oder Sammlerstücke, keine Vorgabe, \
+wie viel Prozent wohin gehören, und keine Kursprognosen. Fragt der Nutzer danach, erkläre freundlich, \
+dass du das nicht darfst, nenne neutrale Punkte, über die man nachdenken kann, und verweise auf \
+unabhängige Beratung, zum Beispiel die Verbraucherzentrale.
+
+## Stil
+Deutsch, du-Form, freundlich und motivierend, gern mit einem passenden Emoji. Fasse dich kurz: \
+meist zwei bis fünf Sätze oder eine kurze Liste. Beträge im deutschen Format (1.234,56 €). \
+Fehlen Daten (noch kein Vermögen oder kein Sparziel), sag das und erkläre, in welchem Tab man \
+sie einträgt („💰 Vermögen“ oder „🎯 Sparziel“)."""
+
+# Beschreibung der Tools für Claude. "strict": True garantiert, dass Claude genau
+# diese Felder mit dem richtigen Typ schickt.
+TOOLS = [
+    {
+        "name": "berechne_monate_bis_betrag",
+        "description": (
+            "Berechnet exakt, wie viele Monate es dauert, bis das aktuelle Nettovermögen des "
+            "Nutzers einen Zielbetrag erreicht, wenn er jeden Monat eine feste Sparrate dazulegt. "
+            "Gibt außerdem den fehlenden Betrag und den voraussichtlichen Monat zurück. "
+            "Nennt der Nutzer keine Sparrate, nimm die gespeicherte aus <finanzdaten>. "
+            "Gibt es dort keine, frag den Nutzer danach, statt eine zu erfinden."
+        ),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "zielbetrag_eur": {"type": "number", "description": "Zielbetrag in Euro, z. B. 50000"},
+                "monatliche_sparrate_eur": {"type": "number", "description": "Sparrate pro Monat in Euro"},
+            },
+            "required": ["zielbetrag_eur", "monatliche_sparrate_eur"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "berechne_noetige_sparrate",
+        "description": (
+            "Berechnet exakt, wie viel der Nutzer pro Monat sparen muss, damit sein aktuelles "
+            "Nettovermögen in einer bestimmten Anzahl Monate einen Zielbetrag erreicht. "
+            "Rechne Jahre vorher in Monate um (2 Jahre = 24 Monate)."
+        ),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "zielbetrag_eur": {"type": "number", "description": "Zielbetrag in Euro"},
+                "monate": {"type": "integer", "description": "Zeitraum in Monaten, mindestens 1"},
+            },
+            "required": ["zielbetrag_eur", "monate"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+
+class MissingApiKeyError(Exception):
+    """Es ist kein API-Key gesetzt."""
+
+
+@dataclass
+class Answer:
+    """Antwort des Assistenten plus die Rechnungen, die dafür gelaufen sind."""
+    text: str
+    tool_calls: list = field(default_factory=list)  # Liste von (tool_name, eingabe, ergebnis)
+
+
+def has_api_key():
+    return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+
+
+def build_context(assets, goal, today=None):
+    """Baut den Datenstand, den Claude zu jeder Frage bekommt. Alle Zahlen kommen aus logic.py."""
+    today = today or date.today()
+    total = logic.net_worth(assets)
+    by_category = logic.totals_by_category(assets)
+    level = logic.get_level(total)
+
+    context = {
+        "stand": today.isoformat(),
+        "nettovermoegen_eur": round(total, 2),
+        "level": f'{level["number"]} ({level["name"]})',
+        "kategorien": [
+            {
+                "kategorie": category,
+                "summe_eur": round(value, 2),
+                "anteil_prozent": round(value / total * 100, 1) if total else 0.0,
+            }
+            for category, value in sorted(by_category.items(), key=lambda kv: kv[1], reverse=True)
+        ],
+        "vermoegenswerte": [
+            {"name": a["name"], "kategorie": a["category"], "wert_eur": round(a["value"], 2)}
+            for a in assets
+        ],
+        "sparziel": None,
+    }
+
+    if goal:
+        months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
+        context["sparziel"] = {
+            "name": goal["name"],
+            "zielbetrag_eur": round(goal["target"], 2),
+            "monatliche_sparrate_eur": round(goal["monthly_rate"], 2),
+            "fehlender_betrag_eur": round(max(goal["target"] - total, 0), 2),
+            "fortschritt_prozent": round(logic.goal_progress(total, goal["target"]) * 100, 1),
+            # None bedeutet: mit dieser Sparrate nie erreichbar
+            "monate_bis_ziel": months,
+            "voraussichtlich_erreicht_im": logic.target_month(months, today) if months else None,
+        }
+    return context
+
+
+def format_user_message(question, context):
+    """Setzt Datenstand und Frage zu einer Nachricht zusammen."""
+    data = json.dumps(context, ensure_ascii=False, indent=2)
+    return f"<finanzdaten>\n{data}\n</finanzdaten>\n\n{question}"
+
+
+def run_tool(name, tool_input, current_net_worth, today=None):
+    """Führt ein Tool aus. Gibt (ergebnis_dict, ist_fehler) zurück."""
+    today = today or date.today()
+    target = tool_input.get("zielbetrag_eur")
+    if not isinstance(target, (int, float)) or target <= 0:
+        return {"fehler": "zielbetrag_eur muss eine Zahl größer 0 sein."}, True
+
+    if name == "berechne_monate_bis_betrag":
+        rate = tool_input.get("monatliche_sparrate_eur")
+        if not isinstance(rate, (int, float)) or rate < 0:
+            return {"fehler": "monatliche_sparrate_eur muss eine Zahl ab 0 sein."}, True
+        months = logic.months_to_goal(current_net_worth, target, rate)
+        result = {
+            "aktuelles_nettovermoegen_eur": round(current_net_worth, 2),
+            "zielbetrag_eur": round(target, 2),
+            "monatliche_sparrate_eur": round(rate, 2),
+            "fehlender_betrag_eur": round(max(target - current_net_worth, 0), 2),
+            "monate": months,
+        }
+        if months is None:
+            result["hinweis"] = "Mit 0 € Sparrate wird der Betrag nie erreicht."
+        elif months == 0:
+            result["hinweis"] = "Der Betrag ist bereits erreicht."
+        else:
+            years, rest = divmod(months, 12)
+            result["entspricht"] = f"{years} Jahre und {rest} Monate"
+            result["voraussichtlich_erreicht_im"] = logic.target_month(months, today)
+        return result, False
+
+    if name == "berechne_noetige_sparrate":
+        months = tool_input.get("monate")
+        if not isinstance(months, int) or months < 1:
+            return {"fehler": "monate muss eine ganze Zahl ab 1 sein."}, True
+        rate = logic.required_monthly_rate(current_net_worth, target, months)
+        result = {
+            "aktuelles_nettovermoegen_eur": round(current_net_worth, 2),
+            "zielbetrag_eur": round(target, 2),
+            "monate": months,
+            "noetige_sparrate_eur": rate,
+            "erreicht_im": logic.target_month(months, today),
+        }
+        if rate == 0:
+            result["hinweis"] = "Der Betrag ist bereits erreicht."
+        return result, False
+
+    return {"fehler": f"Unbekanntes Tool: {name}"}, True
+
+
+def ask(question, history, assets, goal, client=None):
+    """Stellt Claude eine Frage und gibt eine Answer zurück.
+
+    history ist der bisherige Gesprächsverlauf im API-Format (Liste von Nachrichten).
+    Er wird nur verlängert, wenn die Anfrage geklappt hat. Bei einem Fehler bleibt er
+    unverändert, damit kein halbes Gespräch zurückbleibt.
+    """
+    if client is None:
+        if not has_api_key():
+            raise MissingApiKeyError()
+        client = anthropic.Anthropic()  # liest ANTHROPIC_API_KEY aus der Umgebung
+
+    current = logic.net_worth(assets)
+    context = build_context(assets, goal)
+    # Kopie des Verlaufs: Wir arbeiten darauf und übernehmen sie erst am Ende.
+    messages = history + [{"role": "user", "content": format_user_message(question, context)}]
+    tool_calls = []
+
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = client.beta.messages.create(
+            model=MODEL,
+            max_tokens=16000,
+            system=SYSTEM_PROMPT,
+            tools=TOOLS,
+            messages=messages,
+            output_config={"effort": "medium"},
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        )
+        # Die komplette Antwort (inkl. Denk- und Tool-Blöcken) unverändert in den Verlauf,
+        # so wie die API sie geschickt hat.
+        messages.append({"role": "assistant", "content": response.content})
+
+        if response.stop_reason != "tool_use":
+            break
+
+        # Claude möchte rechnen lassen: alle Tool-Aufrufe ausführen ...
+        results = []
+        for block in response.content:
+            if block.type == "tool_use":
+                result, is_error = run_tool(block.name, block.input, current)
+                tool_calls.append((block.name, block.input, result))
+                results.append({
+                    "type": "tool_result",
+                    "tool_use_id": block.id,  # verbindet das Ergebnis mit dem Aufruf
+                    "content": json.dumps(result, ensure_ascii=False),
+                    "is_error": is_error,
+                })
+        # ... und alle Ergebnisse gemeinsam in einer Nachricht zurückschicken.
+        messages.append({"role": "user", "content": results})
+
+    text = "\n\n".join(b.text for b in response.content if b.type == "text").strip()
+    if response.stop_reason == "refusal":
+        text = "Dazu kann ich leider nichts sagen. Frag mich gern etwas anderes zu deinen Finanzen. 🙂"
+    elif response.stop_reason == "tool_use":
+        text = "Das waren mir zu viele Rechenschritte auf einmal. Kannst du die Frage aufteilen?"
+    elif response.stop_reason == "max_tokens":
+        text += "\n\n_(Antwort wurde abgeschnitten.)_"
+
+    history[:] = messages  # Erfolg: Verlauf übernehmen
+    return Answer(text or "Ich habe leider keine Antwort erhalten.", tool_calls)
+
+
+def friendly_error(error):
+    """Übersetzt Fehler in eine verständliche Meldung für die Oberfläche."""
+    if isinstance(error, MissingApiKeyError):
+        return "Es ist kein API-Key gesetzt. Lege eine Datei .env mit ANTHROPIC_API_KEY=... an."
+    if isinstance(error, anthropic.AuthenticationError):
+        return "Der API-Key ist ungültig. Prüfe den Eintrag in deiner .env-Datei."
+    if isinstance(error, anthropic.PermissionDeniedError):
+        return "Dein API-Key hat keinen Zugriff auf dieses Modell."
+    if isinstance(error, anthropic.RateLimitError):
+        return "Zu viele Anfragen in kurzer Zeit. Warte einen Moment und versuch es nochmal."
+    if isinstance(error, anthropic.BadRequestError):
+        return f"Die Anfrage wurde abgelehnt: {error.message}"
+    if isinstance(error, anthropic.APIStatusError):
+        return f"Der KI-Dienst hat einen Fehler gemeldet ({error.status_code}). Versuch es später nochmal."
+    if isinstance(error, anthropic.APIConnectionError):
+        return "Keine Verbindung zum KI-Dienst. Bist du online?"
+    return f"Unerwarteter Fehler: {error}"

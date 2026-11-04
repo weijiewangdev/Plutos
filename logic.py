@@ -87,6 +87,21 @@ def months_to_goal(current, target, monthly_rate):
     return math.ceil(missing / monthly_rate)
 
 
+def required_monthly_rate(current, target, months):
+    """Wie viel muss man pro Monat sparen, um das Ziel in `months` Monaten zu erreichen?
+
+    - 0.0, wenn das Ziel schon erreicht ist
+    - None, wenn months nicht positiv ist
+    - sonst auf den Cent aufgerundet, damit es sicher reicht
+    """
+    missing = target - current
+    if missing <= 0:
+        return 0.0
+    if months <= 0:
+        return None
+    return math.ceil(missing / months * 100) / 100
+
+
 def goal_progress(current, target):
     """Fortschritt als Zahl zwischen 0.0 und 1.0 (für den Balken)."""
     if target <= 0:
