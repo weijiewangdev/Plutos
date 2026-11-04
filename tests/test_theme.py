@@ -38,7 +38,7 @@ def test_config_toml_matches_theme():
 def test_css_uses_only_defined_variables():
     defined = set(re.findall(r"--([\w-]+):", theme.css_variables()))
     used = set(re.findall(r"var\(--([\w-]+)\)", CSS))
-    used.discard("c")  # --c wird pro Listeneintrag im HTML gesetzt
+    used -= {"c", "tone"}  # werden pro Listeneintrag bzw. Karte im HTML gesetzt
     assert used <= defined, f"Nicht definierte Variablen: {used - defined}"
 
 

@@ -15,6 +15,22 @@ Sparziel und steigst dabei Level auf und sammelst Abzeichen.
 - **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 6 Abzeichen
 - **Lokale Speicherung** in einer SQLite-Datei (`finanzen.db`)
 
+## Startseite: Dashboard
+
+Der erste Tab **🏠 Übersicht** zeigt auf einen Blick:
+
+- **Nettovermögen** groß im Kopfbereich, mit der **Veränderung** seit dem letzten Tag, an dem
+  die App geöffnet wurde (z. B. „▲ +500,00 € (+12,5 %) seit gestern“), und der Aufteilung
+  in Vermögen und Schulden
+- vier einheitliche Karten (Icon, Titel, Wert, Zusatzinfo): **Vermögen**, **Schulden**,
+  **Sparziel-Fortschritt** und **Level**, jeweils mit eigener Akzentfarbe aus dem Designsystem
+- Die Karten stehen auf dem Desktop zu viert nebeneinander, auf dem Tablet zu zweit und
+  auf dem Handy untereinander (CSS-Raster mit festen Stufen in `styles/app.css`)
+
+Für die Veränderung speichert die App einmal pro Tag den Stand des Nettovermögens
+(Tabelle `net_worth_history`). Am ersten Tag gibt es noch keinen Vergleichswert.
+Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
+
 ## Funktionen (Etappe 2): KI-Finanzassistent
 
 - Neuer Tab **🤖 Assistent** mit Chat. Fragen in normaler Sprache, z. B.
@@ -197,10 +213,11 @@ Claude formuliert die Antwort mit genau diesen Zahlen
 
 ## Datenbank
 
-Drei Tabellen in `finanzen.db`:
+Vier Tabellen in `finanzen.db`:
 
 - `assets`: `id`, `name`, `category`, `value`, `created_at`
 - `debts`: `id`, `name`, `category`, `amount` (positiv gespeichert), `created_at`
+- `net_worth_history`: `day` (ein Eintrag pro Tag), `value`
 - `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`
 
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt

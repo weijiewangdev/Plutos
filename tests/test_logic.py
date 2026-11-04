@@ -58,6 +58,19 @@ def test_goal_progress_is_clamped():
     assert logic.goal_progress(-500, 1000) == 0.0
 
 
+def test_net_worth_change():
+    assert logic.net_worth_change(4500, 4000) == {"diff": 500, "percent": 0.125}
+    assert logic.net_worth_change(3000, 4000)["diff"] == -1000
+    assert logic.net_worth_change(3000, 4000)["percent"] == -0.25
+    # Kein Prozentwert bei Startwert 0 oder negativ, das wäre irreführend
+    assert logic.net_worth_change(500, 0)["percent"] is None
+    assert logic.net_worth_change(500, -500)["percent"] is None
+
+
+def test_format_day():
+    assert logic.format_day(date(2026, 11, 3)) == "3. November 2026"
+
+
 def test_target_month():
     assert logic.target_month(0, date(2026, 11, 4)) == "November 2026"
     assert logic.target_month(2, date(2026, 11, 4)) == "Januar 2027"

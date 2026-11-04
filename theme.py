@@ -49,6 +49,7 @@ FONT_SIZES = {
     "lg": "1.15rem",    # kleine Kennzahlen
     "xl": "1.9rem",     # große Kennzahlen
     "2xl": "2.2rem",    # Seitentitel
+    "display": "clamp(2.2rem, 8vw, 3.4rem)",  # Nettovermögen im Dashboard, wächst mit der Breite
 }
 FONT_WEIGHTS = {"regular": "400", "semibold": "600", "bold": "800"}
 

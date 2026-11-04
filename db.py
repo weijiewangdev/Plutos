@@ -5,6 +5,7 @@ Die App selbst (app.py) schreibt nie direkt SQL, sondern ruft nur diese Funktion
 
 import sqlite3
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 # Die Datenbank ist eine einzelne Datei direkt neben dem Code.
@@ -51,6 +52,15 @@ def init_db(db_path=DB_PATH):
                 category   TEXT    NOT NULL,
                 amount     REAL    NOT NULL CHECK (amount >= 0),
                 created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        # Verlauf: ein Wert pro Tag, damit das Dashboard die Veränderung zeigen kann.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS net_worth_history (
+                day   TEXT PRIMARY KEY,  -- Datum als 'JJJJ-MM-TT'
+                value REAL NOT NULL
             )
             """
         )
@@ -114,6 +124,30 @@ def delete_debt(debt_id, db_path=DB_PATH):
     """Löscht eine Schuld anhand ihrer id."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM debts WHERE id = ?", (debt_id,))
+
+
+def save_snapshot(day, value, db_path=DB_PATH):
+    """Hält das Nettovermögen eines Tages fest. Pro Tag gibt es nur einen Wert, der letzte zählt."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO net_worth_history (day, value) VALUES (?, ?)
+            ON CONFLICT(day) DO UPDATE SET value = excluded.value
+            """,
+            (day.isoformat(), value),
+        )
+
+
+def get_last_snapshot_before(day, db_path=DB_PATH):
+    """Der jüngste gespeicherte Wert vor `day` als {'day': date, 'value': float}, oder None."""
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT day, value FROM net_worth_history WHERE day < ? ORDER BY day DESC LIMIT 1",
+            (day.isoformat(),),
+        ).fetchone()
+    if row is None:
+        return None
+    return {"day": date.fromisoformat(row["day"]), "value": row["value"]}
 
 
 def save_goal(name, target, monthly_rate, db_path=DB_PATH):

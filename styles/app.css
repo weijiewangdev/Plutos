@@ -2,17 +2,101 @@
    Alle Werte kommen als CSS-Variablen aus theme.py (z. B. var(--color-primary)).
    Hier stehen keine festen Farben oder Größen, damit das Designsystem die einzige Quelle bleibt. */
 
-/* --- Kopfbereich ------------------------------------------------------------ */
+/* --- Kopfzeile -------------------------------------------------------------- */
+.topbar {
+    display: flex;
+    flex-wrap: wrap;               /* auf dem Handy rutschen die Chips unter den Namen */
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+.topbar .brand { font-size: var(--font-size-lg); font-weight: var(--font-weight-bold); }
+.topbar .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+}
+
+/* --- Große Kennzahl im Dashboard ------------------------------------------- */
 .hero {
     background: var(--gradient-hero);
     border-radius: var(--radius-xl);
     padding: var(--space-5) var(--space-6);
-    margin-bottom: var(--space-5);
+    margin-bottom: var(--space-4);
     color: white;
     box-shadow: var(--shadow-hero);
 }
-.hero h1 { margin: 0; font-size: var(--font-size-2xl); font-weight: var(--font-weight-bold); color: white; }
-.hero p  { margin: var(--space-1) 0 0; opacity: 0.9; }
+.hero-label {
+    font-size: var(--font-size-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    opacity: 0.9;
+}
+.hero-value {
+    font-size: var(--font-size-display);
+    font-weight: var(--font-weight-bold);
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    margin: var(--space-1) 0 var(--space-2);
+    overflow-wrap: anywhere;
+}
+.hero-change {
+    display: inline-block;
+    background: rgba(0, 0, 0, 0.22);   /* dunkle Unterlage, damit der Text auf jedem Teil des Verlaufs lesbar ist */
+    border-radius: var(--radius-sm);   /* keine Pille: bricht der Text um, sieht es trotzdem ordentlich aus */
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+}
+.hero-sub { margin-top: var(--space-2); font-size: var(--font-size-sm); opacity: 0.9; }
+
+/* --- Dashboard-Karten ------------------------------------------------------- */
+.stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);   /* Desktop: alle vier nebeneinander */
+    gap: var(--space-4);
+}
+/* Feste Stufen 4 / 2 / 1, damit nie eine einzelne Karte allein in einer Zeile steht */
+@media (max-width: 1100px) { .stat-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px)  { .stat-grid { grid-template-columns: 1fr; } }
+.stat-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-top: 3px solid var(--tone);  /* --tone = Akzentfarbe der Karte, wird im HTML gesetzt */
+    border-radius: var(--radius-lg);
+    padding: var(--space-4) var(--space-5);
+    box-shadow: var(--shadow-card);
+}
+.stat-head { display: flex; align-items: center; gap: var(--space-2); }
+.stat-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--tone) 20%, transparent);
+    font-size: 1.15rem;
+}
+.stat-title {
+    color: var(--color-muted);
+    font-size: var(--font-size-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+.stat-value {
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-bold);
+    font-variant-numeric: tabular-nums;
+    margin-top: var(--space-3);
+    white-space: nowrap;
+}
+.stat-info { color: var(--color-muted); font-size: var(--font-size-sm); margin-top: var(--space-1); }
 
 /* --- Kennzahl-Karten -------------------------------------------------------- */
 .card {

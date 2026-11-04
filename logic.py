@@ -95,6 +95,22 @@ def months_to_goal(current, target, monthly_rate):
     return math.ceil(missing / monthly_rate)
 
 
+def net_worth_change(current, previous):
+    """Veränderung gegenüber einem früheren Wert.
+
+    Gibt {'diff': Betrag, 'percent': Anteil oder None} zurück. Prozent gibt es nur,
+    wenn der frühere Wert positiv war; bei 0 oder negativem Startwert wäre die Angabe irreführend.
+    """
+    diff = current - previous
+    percent = diff / previous if previous > 0 else None
+    return {"diff": diff, "percent": percent}
+
+
+def format_day(day):
+    """Datum deutsch: date(2026, 11, 3) -> '3. November 2026'."""
+    return f"{day.day}. {MONTH_NAMES[day.month - 1]} {day.year}"
+
+
 def required_monthly_rate(current, target, months):
     """Wie viel muss man pro Monat sparen, um das Ziel in `months` Monaten zu erreichen?
 

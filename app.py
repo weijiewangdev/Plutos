@@ -6,6 +6,7 @@ Deshalb laden wir die Daten jedes Mal frisch aus der Datenbank.
 """
 
 import html
+from datetime import date
 from pathlib import Path
 
 import plotly.graph_objects as go
@@ -45,6 +46,37 @@ def bar_html(fraction, big=False):
     return f'<div class="{css_class}"><div style="width:{fraction * 100:.1f}%"></div></div>'
 
 
+def stat_card_html(icon, title, value, info, tone, extra_html=""):
+    """Einheitliche Dashboard-Karte: Icon, Titel, Wert, Zusatzinfo.
+
+    tone ist der Name einer Farbe aus theme.COLORS (z. B. "success") und färbt Icon und Akzentlinie.
+    """
+    return (
+        f'<div class="stat-card" style="--tone: var(--color-{tone})">'
+        f'<div class="stat-head"><span class="stat-icon">{icon}</span>'
+        f'<span class="stat-title">{title}</span></div>'
+        f'<div class="stat-value">{value}</div>'
+        f'<div class="stat-info">{info}</div>{extra_html}</div>'
+    )
+
+
+def change_text(current, previous, today):
+    """Text für die Veränderung des Nettovermögens, z. B. '▲ +620,00 € (+16,0 %) seit gestern'."""
+    if previous is None:
+        return "Die Veränderung siehst du ab morgen."
+    since = ("gestern" if (today - previous["day"]).days == 1
+             else logic.format_day(previous["day"]))
+    change = logic.net_worth_change(current, previous["value"])
+    diff = change["diff"]
+    if abs(diff) < 0.005:
+        return f"● unverändert seit {since}"
+    arrow, sign = ("▲", "+") if diff > 0 else ("▼", "−")
+    text = f"{arrow} {sign}{logic.format_eur(abs(diff))}"
+    if change["percent"] is not None:
+        text += f" ({sign}{abs(change['percent']) * 100:.1f} %)".replace(".", ",")
+    return f"{text} seit {since}"
+
+
 # ---------------------------------------------------------------------------
 # Daten laden
 # ---------------------------------------------------------------------------
@@ -58,6 +90,12 @@ total = logic.net_worth(assets, debts)     # Vermögen minus Schulden, für alle
 level = logic.get_level(total)
 badges = logic.get_badges(assets, debts, goal)
 
+# Verlauf: heutigen Stand festhalten (ein Wert pro Tag) und den letzten Stand davor holen.
+today = date.today()
+if assets or debts:
+    db.save_snapshot(today, total)
+previous_snapshot = db.get_last_snapshot_before(today)
+
 # Meldung aus dem vorherigen Durchlauf anzeigen (siehe "flash" weiter unten)
 if "flash" in st.session_state:
     st.toast(st.session_state.pop("flash"))
@@ -65,38 +103,78 @@ if st.session_state.pop("celebrate", False):
     st.balloons()
 
 # ---------------------------------------------------------------------------
-# Kopfbereich: Titel + Kennzahlen
+# Kopfzeile: Name der App, Level und Abzeichen
 # ---------------------------------------------------------------------------
+unlocked = sum(1 for badge in badges if badge[3])
 st.markdown(
-    f'<div class="hero"><h1>🚀 LevelUp Finanzen</h1>'
-    f'<p>Level {level["number"]} · {level["emoji"]} {level["name"]}</p></div>',
+    f'<div class="topbar"><span class="brand">🚀 LevelUp Finanzen</span>'
+    f'<span class="chips"><span class="chip">{level["emoji"]} Level {level["number"]} · {level["name"]}</span>'
+    f'<span class="chip">🏅 {unlocked} / {len(badges)} Abzeichen</span></span></div>',
     unsafe_allow_html=True,
 )
 
-col1, col2, col3 = st.columns(3)
-with col1:
-    if debts:
-        sub = f"{logic.format_eur(assets_total)} Vermögen − {logic.format_eur(debts_total)} Schulden"
-    else:
-        sub = f"{len(assets)} Vermögenswerte · keine Schulden"
-    card("Nettovermögen", logic.format_eur(total), sub)
-with col2:
-    if level["next_threshold"] is None:
-        card("Level", f'{level["emoji"]} Max-Level', "Du hast alle Level geschafft!",
-             bar_html(1.0))
-    else:
-        missing = level["next_threshold"] - total
-        card("Level", f'{level["emoji"]} {level["number"]}',
-             f"Noch {logic.format_eur(missing)} bis Level {level['number'] + 1}",
-             bar_html(level["progress"]))
-with col3:
-    unlocked = sum(1 for badge in badges if badge[3])
-    card("Abzeichen", f"🏅 {unlocked} / {len(badges)}", "Schalte alle frei!")
-
-st.write("")
-tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
-    ["💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "🤖 Assistent"]
+tab_home, tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
+    ["🏠 Übersicht", "💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "🤖 Assistent"]
 )
+
+# ---------------------------------------------------------------------------
+# Tab: Übersicht (Startseite als Dashboard)
+# ---------------------------------------------------------------------------
+with tab_home:
+    # Große Kennzahl oben
+    breakdown = (f"{logic.format_eur(assets_total)} Vermögen − {logic.format_eur(debts_total)} Schulden"
+                 if debts else "keine Schulden erfasst")
+    change = (change_text(total, previous_snapshot, today) if (assets or debts)
+              else "Leg los, indem du dein Vermögen erfasst.")
+    st.markdown(
+        f'<div class="hero">'
+        f'<div class="hero-label">Nettovermögen</div>'
+        f'<div class="hero-value">{logic.format_eur(total)}</div>'
+        f'<div class="hero-change">{change}</div>'
+        f'<div class="hero-sub">{breakdown}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    # Vier Karten darunter
+    category_count = len(logic.totals_by_category(assets))
+    asset_info = (f"{len(assets)} Einträge in {category_count} Kategorien" if assets
+                  else "Noch keine Einträge")
+    if not debts:
+        debt_info = "Schuldenfrei 💪"
+    else:
+        debt_info = "1 offener Posten" if len(debts) == 1 else f"{len(debts)} offene Posten"
+
+    if goal:
+        goal_progress = logic.goal_progress(total, goal["target"])
+        goal_months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
+        if goal_months == 0:
+            goal_info = f"{html.escape(goal['name'])}: geschafft! 🏆"
+        elif goal_months is None:
+            goal_info = f"{html.escape(goal['name'])}: mit 0 € Sparrate nicht erreichbar"
+        else:
+            goal_info = f"{html.escape(goal['name'])}: noch {goal_months} Monate"
+        goal_card = stat_card_html("🎯", "Sparziel", f"{goal_progress:.0%}", goal_info, "primary",
+                                   bar_html(goal_progress))
+    else:
+        goal_card = stat_card_html("🎯", "Sparziel", "–", "Noch kein Sparziel gesetzt", "primary")
+
+    if level["next_threshold"] is None:
+        level_info = f"{level['name']} · höchstes Level erreicht"
+    else:
+        level_info = (f"{level['name']} · noch {logic.format_eur(level['next_threshold'] - total)} "
+                      f"bis Level {level['number'] + 1}")
+
+    cards = [
+        stat_card_html("💰", "Vermögen", logic.format_eur(assets_total), asset_info, "success"),
+        stat_card_html("💳", "Schulden",
+                       f"− {logic.format_eur(debts_total)}" if debts else logic.format_eur(0),
+                       debt_info, "danger"),
+        goal_card,
+        stat_card_html(level["emoji"], "Level", f"Level {level['number']}", level_info, "warning",
+                       bar_html(level["progress"])),
+    ]
+    # Ein CSS-Raster ordnet die Karten je nach Bildschirmbreite in 4, 2 oder 1 Spalte an.
+    st.markdown(f'<div class="stat-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
 # Tab 1: Vermögen erfassen und anzeigen

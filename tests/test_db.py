@@ -1,6 +1,7 @@
 """Tests für die Datenbank. Jeder Test bekommt eine eigene, leere Datenbank (tmp_path)."""
 
 import sqlite3
+from datetime import date
 
 import pytest
 
@@ -44,6 +45,16 @@ def test_goal_is_overwritten(db_path):
     db.save_goal("Auto", 5000, 100, db_path)
     db.save_goal("Reise", 2000, 50, db_path)
     assert db.get_goal(db_path) == {"name": "Reise", "target": 2000.0, "monthly_rate": 50.0}
+
+
+def test_snapshots(db_path):
+    assert db.get_last_snapshot_before(date(2026, 11, 4), db_path) is None
+    db.save_snapshot(date(2026, 11, 1), 3000, db_path)
+    db.save_snapshot(date(2026, 11, 3), 3500, db_path)
+    db.save_snapshot(date(2026, 11, 3), 4000, db_path)  # gleicher Tag: überschreibt
+    db.save_snapshot(date(2026, 11, 4), 4500, db_path)  # heute: zählt nicht als "vorher"
+    assert db.get_last_snapshot_before(date(2026, 11, 4), db_path) == {"day": date(2026, 11, 3), "value": 4000.0}
+    assert db.get_last_snapshot_before(date(2026, 11, 2), db_path) == {"day": date(2026, 11, 1), "value": 3000.0}
 
 
 def test_init_db_adds_debts_table_to_existing_database(tmp_path):
