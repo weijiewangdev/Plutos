@@ -94,6 +94,44 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
   Beträge und das Nachrüsten der Schulden-Tabelle in einer alten Datenbank
 - `test_assistant.py`: Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem
   simulierten Claude statt der echten API
+- `test_theme.py`: Designsystem, `config.toml` und CSS passen zusammen
+
+## Designsystem
+
+Alle Gestaltungswerte stehen als **Design-Tokens** in `theme.py`. Von dort gehen sie an drei Stellen:
+
+| Ziel | Wie |
+|---|---|
+| Eigene HTML-Bausteine (Karten, Listen, Abzeichen) | `theme.css_variables()` erzeugt CSS-Variablen, `styles/app.css` benutzt nur diese |
+| Streamlit-Bausteine (Buttons, Eingabefelder, Tabs) | `.streamlit/config.toml` mit denselben Werten |
+| Plotly-Diagramme | lesen die Python-Werte direkt |
+
+`tests/test_theme.py` prüft, dass `config.toml` zu `theme.py` passt und dass `app.css` keine
+festen Farben und keine undefinierten Variablen enthält.
+
+**Farben**
+
+| Token | Wert | Verwendung |
+|---|---|---|
+| `primary` | `#8B5CF6` Violett | Buttons, aktive Tabs, freigeschaltete Abzeichen |
+| `accent` | `#EC4899` Pink | Verläufe, Hervorhebungen |
+| `success` | `#22C55E` Grün | Erfolg, Fortschritt |
+| `warning` | `#F59E0B` Orange | Hinweise |
+| `danger` | `#F43F5E` Rot | Schulden, Fehler |
+| `info` | `#38BDF8` Hellblau | neutrale Infos |
+| `bg` / `surface` / `border` | `#0F1020` / `#1C1D3A` / `#2E2F55` | Hintergrund, Karten, Rahmen |
+| `text` / `muted` | `#F4F4FF` / `#A5A6D6` | Haupttext, Nebentext |
+
+Jede Vermögenskategorie hat zusätzlich eine feste Farbe (`CATEGORY_COLORS`). Rot ist
+den Schulden vorbehalten und kommt bei keiner Kategorie vor.
+
+**Schrift:** Poppins (400, 600, 800), Größen `xs` 0,75 rem bis `2xl` 2,2 rem.
+**Abstände:** 4er-Raster, `space-1` 4 px bis `space-6` 32 px.
+**Radien:** `sm` 10 px, `md` 14 px (Buttons, Felder, Listen), `lg` 20 px (Karten), `xl` 24 px (Kopfbereich), `pill`.
+**Schatten:** `card` (dezent), `glow` (violettes Leuchten für Abzeichen), `hero` (Kopfbereich).
+
+Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.css` per
+`var(--…)` benutzen, nie feste Farben ins CSS oder in `app.py` schreiben.
 
 ## Projektaufbau
 
@@ -104,7 +142,9 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
 | `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen und löschen, Sparziel speichern |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |
-| `.streamlit/config.toml` | Farben und Theme der App |
+| `theme.py` | Designsystem: Farben, Schrift, Abstände, Radien, Schatten als Tokens |
+| `styles/app.css` | Zentrales Stylesheet, benutzt nur die Tokens als CSS-Variablen |
+| `.streamlit/config.toml` | Theme für Streamlits eigene Bausteine (Werte aus `theme.py`) |
 | `.env.example` | Vorlage für die `.env`-Datei mit dem API-Key |
 
 Die Python-Dateien sind bewusst getrennt: `app.py` weiß nichts von SQL oder der API,

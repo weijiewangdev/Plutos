@@ -19,18 +19,6 @@ CATEGORIES = {
     "Auto": "🚗",
 }
 
-# Feste Farbe pro Kategorie, damit Diagramm und Liste immer zusammenpassen.
-CATEGORY_COLORS = {
-    "Bankkonto": "#38BDF8",
-    "Depot": "#22C55E",
-    "Krypto": "#F59E0B",
-    "Sammelkarten": "#EC4899",
-    "Sneaker": "#8B5CF6",
-    "Kleidung": "#14B8A6",
-    "Collectibles": "#F43F5E",
-    "Auto": "#64748B",
-}
-
 # Arten von Schulden -> Emoji
 DEBT_CATEGORIES = {
     "Kredit": "🏦",

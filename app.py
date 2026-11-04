@@ -6,6 +6,7 @@ Deshalb laden wir die Daten jedes Mal frisch aus der Datenbank.
 """
 
 import html
+from pathlib import Path
 
 import plotly.graph_objects as go
 import streamlit as st
@@ -13,62 +14,17 @@ import streamlit as st
 import assistant
 import db
 import logic
+import theme
 
 st.set_page_config(page_title="LevelUp Finanzen", page_icon="🚀", layout="wide")
 
 # ---------------------------------------------------------------------------
-# Eigenes CSS für den spielerischen Look (Karten, Verläufe, Abzeichen)
+# Designsystem einbinden: erst die Variablen aus theme.py, dann das Stylesheet,
+# das nur diese Variablen benutzt.
 # ---------------------------------------------------------------------------
+CSS_FILE = Path(__file__).parent / "styles" / "app.css"
 st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap');
-    html, body, [class*="css"], .stMarkdown, button, input { font-family: 'Poppins', sans-serif; }
-
-    .hero {
-        background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 55%, #F59E0B 100%);
-        border-radius: 24px; padding: 28px 32px; margin-bottom: 20px; color: white;
-        box-shadow: 0 10px 40px rgba(139, 92, 246, 0.35);
-    }
-    .hero h1 { margin: 0; font-size: 2.2rem; font-weight: 800; color: white; }
-    .hero p  { margin: 4px 0 0; opacity: 0.9; }
-
-    .card {
-        background: #1C1D3A; border: 1px solid #2E2F55; border-radius: 20px;
-        padding: 20px 22px; height: 100%;
-    }
-    .card .label { color: #A5A6D6; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
-    .card .value { font-size: 1.9rem; font-weight: 800; margin-top: 4px; }
-    .card .sub   { color: #A5A6D6; font-size: 0.85rem; margin-top: 2px; }
-    .card.compact { padding: 14px 16px; }
-    .card.compact .value { font-size: 1.15rem; white-space: nowrap; }
-
-    .bar { background: #2E2F55; border-radius: 999px; height: 14px; overflow: hidden; margin-top: 10px; }
-    .bar > div { height: 100%; border-radius: 999px;
-                 background: linear-gradient(90deg, #22C55E, #8B5CF6, #EC4899); }
-    .bar.big { height: 26px; }
-
-    .asset-row {
-        display: flex; align-items: center; gap: 14px;
-        background: #1C1D3A; border: 1px solid #2E2F55; border-left: 6px solid var(--c);
-        border-radius: 14px; padding: 10px 16px;
-    }
-    .asset-row .emoji { font-size: 1.5rem; }
-    .asset-row .name  { font-weight: 600; }
-    .asset-row .cat   { color: #A5A6D6; font-size: 0.8rem; }
-    .asset-row .val   { margin-left: auto; font-weight: 800; }
-
-    .badge {
-        text-align: center; background: #1C1D3A; border: 1px solid #2E2F55;
-        border-radius: 18px; padding: 14px 8px; height: 100%;
-    }
-    .badge .icon  { font-size: 2rem; }
-    .badge .title { font-weight: 600; margin-top: 4px; }
-    .badge .desc  { color: #A5A6D6; font-size: 0.75rem; }
-    .badge.locked { opacity: 0.35; filter: grayscale(1); }
-    .badge.unlocked { border-color: #8B5CF6; box-shadow: 0 0 18px rgba(139, 92, 246, 0.35); }
-    </style>
-    """,
+    f"<style>\n{theme.css_variables()}\n{CSS_FILE.read_text(encoding='utf-8')}\n</style>",
     unsafe_allow_html=True,
 )
 
@@ -183,8 +139,8 @@ with tab_assets:
                     labels=[f"{logic.CATEGORIES[c]} {c}" for c in labels],
                     values=[by_category[c] for c in labels],
                     hole=0.6,  # macht aus dem Kuchen einen Donut
-                    marker=dict(colors=[logic.CATEGORY_COLORS[c] for c in labels],
-                                line=dict(color="#0F1020", width=3)),
+                    marker=dict(colors=[theme.CATEGORY_COLORS[c] for c in labels],
+                                line=dict(color=theme.COLORS["bg"], width=3)),
                     texttemplate="%{percent:.0%}",  # Prozent ohne Nachkommastellen
                     hovertemplate="%{label}<br>%{value:,.2f} €<extra></extra>",
                     sort=True,
@@ -192,7 +148,7 @@ with tab_assets:
             )
             fig.update_layout(
                 paper_bgcolor="rgba(0,0,0,0)",
-                font=dict(color="#F4F4FF", family="Poppins"),
+                font=dict(color=theme.COLORS["text"], family=theme.FONT_FAMILY),
                 margin=dict(t=10, b=10, l=10, r=10),
                 height=340,
                 legend=dict(orientation="v", x=1, y=0.5),
@@ -218,7 +174,7 @@ with tab_assets:
     for asset in assets:
         row, button = st.columns([12, 1], vertical_alignment="center")
         with row:
-            color = logic.CATEGORY_COLORS[asset["category"]]
+            color = theme.CATEGORY_COLORS[asset["category"]]
             # html.escape schützt davor, dass ein Name wie "<script>" als HTML ausgeführt wird.
             st.markdown(
                 f'<div class="asset-row" style="--c:{color}">'
@@ -238,8 +194,6 @@ with tab_assets:
 # ---------------------------------------------------------------------------
 # Tab 2: Schulden erfassen und anzeigen
 # ---------------------------------------------------------------------------
-DEBT_COLOR = "#F43F5E"
-
 with tab_debts:
     left, right = st.columns([1, 1.4], gap="large")
 
@@ -283,7 +237,7 @@ with tab_debts:
             row, button = st.columns([12, 1], vertical_alignment="center")
             with row:
                 st.markdown(
-                    f'<div class="asset-row" style="--c:{DEBT_COLOR}">'
+                    f'<div class="asset-row" style="--c:{theme.DEBT_COLOR}">'
                     f'<span class="emoji">{logic.DEBT_CATEGORIES[debt["category"]]}</span>'
                     f'<div><div class="name">{html.escape(debt["name"])}</div>'
                     f'<div class="cat">{debt["category"]}</div></div>'
