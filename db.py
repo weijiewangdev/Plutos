@@ -1,0 +1,103 @@
+"""Datenbank-Schicht: Alles, was mit SQLite zu tun hat, passiert in dieser Datei.
+
+Die App selbst (app.py) schreibt nie direkt SQL, sondern ruft nur diese Funktionen auf.
+"""
+
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+# Die Datenbank ist eine einzelne Datei direkt neben dem Code.
+DB_PATH = Path(__file__).parent / "finanzen.db"
+
+
+@contextmanager
+def _connect(db_path=DB_PATH):
+    """Öffnet eine Verbindung, speichert am Ende (commit) und schließt sie wieder.
+
+    Benutzung: `with _connect() as conn: ...`
+    Geht innerhalb des with-Blocks etwas schief, wird nichts gespeichert.
+    """
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row  # Zeilen lassen sich dann wie ein dict lesen: row["name"]
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db(db_path=DB_PATH):
+    """Legt die Tabellen an, falls sie noch nicht existieren. Wird bei jedem App-Start aufgerufen."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS assets (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                name       TEXT    NOT NULL,
+                category   TEXT    NOT NULL,
+                value      REAL    NOT NULL CHECK (value >= 0),
+                created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        # Es gibt genau ein Sparziel. CHECK (id = 1) verhindert eine zweite Zeile.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS goal (
+                id           INTEGER PRIMARY KEY CHECK (id = 1),
+                name         TEXT NOT NULL,
+                target       REAL NOT NULL CHECK (target > 0),
+                monthly_rate REAL NOT NULL CHECK (monthly_rate >= 0)
+            )
+            """
+        )
+
+
+def add_asset(name, category, value, db_path=DB_PATH):
+    """Speichert einen neuen Vermögenswert."""
+    with _connect(db_path) as conn:
+        # Die ? sind Platzhalter. SQLite setzt die Werte sicher ein (Schutz vor SQL-Injection).
+        conn.execute(
+            "INSERT INTO assets (name, category, value) VALUES (?, ?, ?)",
+            (name, category, value),
+        )
+
+
+def get_assets(db_path=DB_PATH):
+    """Gibt alle Vermögenswerte als Liste von dicts zurück, die wertvollsten zuerst."""
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, name, category, value FROM assets ORDER BY value DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_asset(asset_id, db_path=DB_PATH):
+    """Löscht einen Vermögenswert anhand seiner id."""
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
+
+
+def save_goal(name, target, monthly_rate, db_path=DB_PATH):
+    """Speichert das Sparziel. Gibt es schon eins, wird es überschrieben ("Upsert")."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO goal (id, name, target, monthly_rate) VALUES (1, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                target = excluded.target,
+                monthly_rate = excluded.monthly_rate
+            """,
+            (name, target, monthly_rate),
+        )
+
+
+def get_goal(db_path=DB_PATH):
+    """Gibt das Sparziel als dict zurück, oder None, wenn noch keins gesetzt wurde."""
+    with _connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT name, target, monthly_rate FROM goal WHERE id = 1"
+        ).fetchone()
+    return dict(row) if row else None

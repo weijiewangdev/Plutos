@@ -1,0 +1,292 @@
+﻿"""Streamlit-Oberfläche. Starten mit:  streamlit run app.py
+
+Wichtig zum Verständnis: Streamlit führt dieses Skript bei JEDER Interaktion
+(Klick, Formular abschicken) komplett von oben nach unten neu aus.
+Deshalb laden wir die Daten jedes Mal frisch aus der Datenbank.
+"""
+
+import html
+
+import plotly.graph_objects as go
+import streamlit as st
+
+import db
+import logic
+
+st.set_page_config(page_title="LevelUp Finanzen", page_icon="🚀", layout="wide")
+
+# ---------------------------------------------------------------------------
+# Eigenes CSS für den spielerischen Look (Karten, Verläufe, Abzeichen)
+# ---------------------------------------------------------------------------
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap');
+    html, body, [class*="css"], .stMarkdown, button, input { font-family: 'Poppins', sans-serif; }
+
+    .hero {
+        background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 55%, #F59E0B 100%);
+        border-radius: 24px; padding: 28px 32px; margin-bottom: 20px; color: white;
+        box-shadow: 0 10px 40px rgba(139, 92, 246, 0.35);
+    }
+    .hero h1 { margin: 0; font-size: 2.2rem; font-weight: 800; color: white; }
+    .hero p  { margin: 4px 0 0; opacity: 0.9; }
+
+    .card {
+        background: #1C1D3A; border: 1px solid #2E2F55; border-radius: 20px;
+        padding: 20px 22px; height: 100%;
+    }
+    .card .label { color: #A5A6D6; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    .card .value { font-size: 1.9rem; font-weight: 800; margin-top: 4px; }
+    .card .sub   { color: #A5A6D6; font-size: 0.85rem; margin-top: 2px; }
+    .card.compact { padding: 14px 16px; }
+    .card.compact .value { font-size: 1.15rem; white-space: nowrap; }
+
+    .bar { background: #2E2F55; border-radius: 999px; height: 14px; overflow: hidden; margin-top: 10px; }
+    .bar > div { height: 100%; border-radius: 999px;
+                 background: linear-gradient(90deg, #22C55E, #8B5CF6, #EC4899); }
+    .bar.big { height: 26px; }
+
+    .asset-row {
+        display: flex; align-items: center; gap: 14px;
+        background: #1C1D3A; border: 1px solid #2E2F55; border-left: 6px solid var(--c);
+        border-radius: 14px; padding: 10px 16px;
+    }
+    .asset-row .emoji { font-size: 1.5rem; }
+    .asset-row .name  { font-weight: 600; }
+    .asset-row .cat   { color: #A5A6D6; font-size: 0.8rem; }
+    .asset-row .val   { margin-left: auto; font-weight: 800; }
+
+    .badge {
+        text-align: center; background: #1C1D3A; border: 1px solid #2E2F55;
+        border-radius: 18px; padding: 14px 8px; height: 100%;
+    }
+    .badge .icon  { font-size: 2rem; }
+    .badge .title { font-weight: 600; margin-top: 4px; }
+    .badge .desc  { color: #A5A6D6; font-size: 0.75rem; }
+    .badge.locked { opacity: 0.35; filter: grayscale(1); }
+    .badge.unlocked { border-color: #8B5CF6; box-shadow: 0 0 18px rgba(139, 92, 246, 0.35); }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def card(label, value, sub="", extra_html="", compact=False):
+    """Kleine Kennzahl-Karte als HTML. extra_html wird unten in die Karte eingefügt (z. B. ein Balken)."""
+    css_class = "card compact" if compact else "card"
+    st.markdown(
+        f'<div class="{css_class}"><div class="label">{label}</div>'
+        f'<div class="value">{value}</div><div class="sub">{sub}</div>{extra_html}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def bar_html(fraction, big=False):
+    """HTML für einen Fortschrittsbalken mit Farbverlauf. fraction liegt zwischen 0 und 1."""
+    css_class = "bar big" if big else "bar"
+    return f'<div class="{css_class}"><div style="width:{fraction * 100:.1f}%"></div></div>'
+
+
+# ---------------------------------------------------------------------------
+# Daten laden
+# ---------------------------------------------------------------------------
+db.init_db()
+assets = db.get_assets()
+goal = db.get_goal()
+total = logic.net_worth(assets)
+level = logic.get_level(total)
+
+# Meldung aus dem vorherigen Durchlauf anzeigen (siehe "flash" weiter unten)
+if "flash" in st.session_state:
+    st.toast(st.session_state.pop("flash"))
+if st.session_state.pop("celebrate", False):
+    st.balloons()
+
+# ---------------------------------------------------------------------------
+# Kopfbereich: Titel + Kennzahlen
+# ---------------------------------------------------------------------------
+st.markdown(
+    f'<div class="hero"><h1>🚀 LevelUp Finanzen</h1>'
+    f'<p>Level {level["number"]} · {level["emoji"]} {level["name"]}</p></div>',
+    unsafe_allow_html=True,
+)
+
+col1, col2, col3 = st.columns(3)
+with col1:
+    card("Nettovermögen", logic.format_eur(total), f"{len(assets)} Vermögenswerte")
+with col2:
+    if level["next_threshold"] is None:
+        card("Level", f'{level["emoji"]} Max-Level', "Du hast alle Level geschafft!",
+             bar_html(1.0))
+    else:
+        missing = level["next_threshold"] - total
+        card("Level", f'{level["emoji"]} {level["number"]}',
+             f"Noch {logic.format_eur(missing)} bis Level {level['number'] + 1}",
+             bar_html(level["progress"]))
+with col3:
+    unlocked = sum(1 for badge in logic.get_badges(assets, goal) if badge[3])
+    card("Abzeichen", f"🏅 {unlocked} / 6", "Schalte alle frei!")
+
+st.write("")
+tab_assets, tab_goal = st.tabs(["💰 Vermögen", "🎯 Sparziel"])
+
+# ---------------------------------------------------------------------------
+# Tab 1: Vermögen erfassen und anzeigen
+# ---------------------------------------------------------------------------
+with tab_assets:
+    left, right = st.columns([1, 1.4], gap="large")
+
+    with left:
+        st.subheader("Neuen Vermögenswert hinzufügen")
+        # Ein Formular schickt alle Felder gemeinsam ab, erst beim Klick auf den Button.
+        with st.form("asset_form", clear_on_submit=True):
+            name = st.text_input("Name", placeholder="z. B. Jordan 1 Chicago")
+            category = st.selectbox(
+                "Kategorie",
+                list(logic.CATEGORIES),
+                format_func=lambda c: f"{logic.CATEGORIES[c]} {c}",
+            )
+            value = st.number_input("Aktueller Wert (€)", min_value=0.0, step=10.0, format="%.2f")
+            submitted = st.form_submit_button("➕ Hinzufügen", width="stretch")
+
+        if submitted:
+            if not name.strip():
+                st.error("Bitte gib einen Namen ein.")
+            else:
+                db.add_asset(name.strip(), category, value)
+                # st.rerun() startet das Skript neu, damit alle Zahlen oben aktuell sind.
+                # Den Toast merken wir uns in session_state, weil er sonst beim Neustart verloren ginge.
+                st.session_state["flash"] = f"{logic.CATEGORIES[category]} {name.strip()} hinzugefügt! +XP"
+                st.rerun()
+
+    with right:
+        st.subheader("Verteilung nach Kategorie")
+        by_category = logic.totals_by_category(assets)
+        if not by_category:
+            st.info("Noch keine Daten. Füge links deinen ersten Vermögenswert hinzu! 🌱")
+        else:
+            labels = list(by_category)
+            fig = go.Figure(
+                go.Pie(
+                    labels=[f"{logic.CATEGORIES[c]} {c}" for c in labels],
+                    values=[by_category[c] for c in labels],
+                    hole=0.6,  # macht aus dem Kuchen einen Donut
+                    marker=dict(colors=[logic.CATEGORY_COLORS[c] for c in labels],
+                                line=dict(color="#0F1020", width=3)),
+                    texttemplate="%{percent:.0%}",  # Prozent ohne Nachkommastellen
+                    hovertemplate="%{label}<br>%{value:,.2f} €<extra></extra>",
+                    sort=True,
+                )
+            )
+            fig.update_layout(
+                paper_bgcolor="rgba(0,0,0,0)",
+                font=dict(color="#F4F4FF", family="Poppins"),
+                margin=dict(t=10, b=10, l=10, r=10),
+                height=340,
+                legend=dict(orientation="v", x=1, y=0.5),
+                annotations=[dict(text=f"<b>{logic.format_eur(total)}</b>",
+                                  showarrow=False, font=dict(size=18))],
+                separators=",.",  # deutsches Zahlenformat im Tooltip
+            )
+            st.plotly_chart(fig, width="stretch")
+
+            # Kategorien-Summen als kleine Karten
+            columns = st.columns(min(len(labels), 4))
+            for i, cat in enumerate(sorted(labels, key=by_category.get, reverse=True)):
+                with columns[i % len(columns)]:
+                    share = by_category[cat] / total if total else 0
+                    card(f"{logic.CATEGORIES[cat]} {cat}", logic.format_eur(by_category[cat]),
+                         f"{share:.0%} vom Vermögen", compact=True)
+                    st.write("")
+
+    st.subheader("Deine Vermögenswerte")
+    if not assets:
+        st.caption("Hier erscheinen deine Einträge.")
+    for asset in assets:
+        row, button = st.columns([12, 1], vertical_alignment="center")
+        with row:
+            color = logic.CATEGORY_COLORS[asset["category"]]
+            # html.escape schützt davor, dass ein Name wie "<script>" als HTML ausgeführt wird.
+            st.markdown(
+                f'<div class="asset-row" style="--c:{color}">'
+                f'<span class="emoji">{logic.CATEGORIES[asset["category"]]}</span>'
+                f'<div><div class="name">{html.escape(asset["name"])}</div>'
+                f'<div class="cat">{asset["category"]}</div></div>'
+                f'<span class="val">{logic.format_eur(asset["value"])}</span></div>',
+                unsafe_allow_html=True,
+            )
+        with button:
+            # Jeder Button braucht einen eindeutigen key, sonst verwechselt Streamlit sie.
+            if st.button("🗑️", key=f"del_{asset['id']}", help="Löschen"):
+                db.delete_asset(asset["id"])
+                st.session_state["flash"] = f"{asset['name']} gelöscht"
+                st.rerun()
+
+# ---------------------------------------------------------------------------
+# Tab 2: Sparziel
+# ---------------------------------------------------------------------------
+with tab_goal:
+    left, right = st.columns([1, 1.4], gap="large")
+
+    with left:
+        st.subheader("Dein Sparziel")
+        with st.form("goal_form"):
+            goal_name = st.text_input("Wofür sparst du?", value=goal["name"] if goal else "",
+                                      placeholder="z. B. Erstes eigenes Auto")
+            target = st.number_input("Zielbetrag (€)", min_value=1.0, step=100.0, format="%.2f",
+                                     value=float(goal["target"]) if goal else 10_000.0)
+            monthly_rate = st.number_input("Monatliche Sparrate (€)", min_value=0.0, step=10.0,
+                                           format="%.2f",
+                                           value=float(goal["monthly_rate"]) if goal else 200.0)
+            saved = st.form_submit_button("💾 Ziel speichern", width="stretch")
+
+        if saved:
+            if not goal_name.strip():
+                st.error("Bitte gib deinem Ziel einen Namen.")
+            else:
+                db.save_goal(goal_name.strip(), target, monthly_rate)
+                st.session_state["flash"] = "🎯 Sparziel gespeichert!"
+                if total >= target:
+                    st.session_state["celebrate"] = True
+                st.rerun()
+
+        st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen.")
+
+    with right:
+        if not goal:
+            st.info("Setze links ein Sparziel, um deinen Fortschritt zu sehen. 🎯")
+        else:
+            progress = logic.goal_progress(total, goal["target"])
+            months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
+
+            st.subheader(f"🎯 {goal['name']}")
+            st.markdown(f"### {progress:.0%} geschafft")
+            st.markdown(bar_html(progress, big=True), unsafe_allow_html=True)
+            st.caption(f"{logic.format_eur(total)} von {logic.format_eur(goal['target'])}")
+            st.write("")
+
+            c1, c2 = st.columns(2)
+            with c1:
+                card("Es fehlen noch", logic.format_eur(max(goal["target"] - total, 0)))
+            with c2:
+                if months == 0:
+                    card("Restdauer", "🏆 Geschafft!", "Zeit für ein neues Ziel")
+                elif months is None:
+                    card("Restdauer", "∞", "Mit 0 € Sparrate erreichst du das Ziel nie")
+                else:
+                    years, rest = divmod(months, 12)
+                    sub = f"≈ {years} J. {rest} Mon. · Ziel im {logic.target_month(months)}" if years \
+                        else f"Ziel im {logic.target_month(months)}"
+                    card("Restdauer", f"{months} Monate", sub)
+
+    st.subheader("🏅 Abzeichen")
+    badge_columns = st.columns(6)
+    for column, (icon, title, desc, is_unlocked) in zip(badge_columns, logic.get_badges(assets, goal)):
+        with column:
+            state = "unlocked" if is_unlocked else "locked"
+            st.markdown(
+                f'<div class="badge {state}"><div class="icon">{icon}</div>'
+                f'<div class="title">{title}</div><div class="desc">{desc}</div></div>',
+                unsafe_allow_html=True,
+            )

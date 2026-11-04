@@ -1,0 +1,14 @@
+# Virtuelle Umgebung
+.venv/
+
+# Python-Cache
+__pycache__/
+*.pyc
+
+# Lokale Datenbank mit deinen persönlichen Finanzdaten: gehört nicht ins Repo!
+*.db
+
+# Editor- und Tool-Einstellungen
+.claude/
+.vscode/
+.idea/

@@ -1,0 +1,12 @@
+# Grund-Theme der App. Streamlit liest diese Datei beim Start automatisch.
+[theme]
+base = "dark"
+primaryColor = "#8B5CF6"
+backgroundColor = "#0F1020"
+secondaryBackgroundColor = "#1C1D3A"
+textColor = "#F4F4FF"
+font = "sans serif"
+
+# Keine Nutzungsstatistiken an Streamlit senden
+[browser]
+gatherUsageStats = false
