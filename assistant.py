@@ -24,7 +24,10 @@ import logic
 # Liest ANTHROPIC_API_KEY aus der Datei .env (falls vorhanden) in die Umgebungsvariablen.
 load_dotenv()
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-sonnet-5-5"  # günstiger als Opus, für Chat-Fragen mit Rechen-Tools ausreichend
+# Wie gründlich das Modell nachdenkt (low, medium, high, ...). "medium" ist der empfohlene
+# Startwert für Chats, in denen das Modell Tools aufrufen soll.
+EFFORT = "medium"
 MAX_TOOL_ROUNDS = 5  # Sicherheitsgrenze, damit eine Frage nie endlos Tools aufruft
 
 # Lehnt das Modell eine Anfrage aus Sicherheitsgründen ab, beantwortet die API sie
@@ -37,15 +40,18 @@ Du beantwortest Fragen des Nutzers zu seinen eigenen Finanzen.
 
 ## Daten
 Jede Nutzernachricht beginnt mit einem Block <finanzdaten>. Er enthält den aktuellen Stand \
-aus der App als JSON: Vermögenswerte, Summen pro Kategorie, Sparziel und Sparrate. \
+aus der App als JSON: Vermögenswerte, Summen pro Kategorie, Schulden, Sparziel und Sparrate. \
 Der jüngste Block gilt, ältere Blöcke im Verlauf sind überholt. Der Nutzer sieht den Block \
-nicht, sprich also von „deinen Daten in der App“. Das Nettovermögen ist die Summe aller \
-erfassten Werte; bei Sammlerstücken, Sneakern oder Autos sind das Schätzwerte des Nutzers.
+nicht, sprich also von „deinen Daten in der App“. Das Vermögen ist die Summe aller erfassten \
+Werte (bei Sammlerstücken, Sneakern oder Autos Schätzwerte des Nutzers), das Nettovermögen \
+ist Vermögen minus Schulden. Die Kategorie-Anteile beziehen sich auf das Vermögen ohne Schulden. \
+Das Sparziel misst den Fortschritt am Nettovermögen.
 
 ## Zahlen
 Jede Zahl in deiner Antwort muss aus <finanzdaten> oder aus einem Tool-Ergebnis stammen. \
 Rechne nicht selbst, auch nicht überschlagsweise: Die App rechnet exakt, und eine Zahl, die \
-von der Anzeige in der App abweicht, verunsichert den Nutzer.
+von der Anzeige in der App abweicht, verunsichert den Nutzer. Ruf das passende Tool deshalb \
+auch dann auf, wenn du dir beim Ergebnis sicher bist.
 - Dauer bis zu einem Betrag, der nicht das gespeicherte Sparziel ist, oder mit einer anderen \
 Sparrate: berechne_monate_bis_betrag.
 - Nötige Sparrate, um einen Betrag in einer bestimmten Zeit zu erreichen: berechne_noetige_sparrate.
@@ -125,28 +131,36 @@ def has_api_key():
     return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
 
 
-def build_context(assets, goal, today=None):
+def build_context(assets, debts, goal, today=None):
     """Baut den Datenstand, den Claude zu jeder Frage bekommt. Alle Zahlen kommen aus logic.py."""
     today = today or date.today()
-    total = logic.net_worth(assets)
+    assets_total = logic.total_assets(assets)
+    total = logic.net_worth(assets, debts)
     by_category = logic.totals_by_category(assets)
     level = logic.get_level(total)
 
     context = {
         "stand": today.isoformat(),
+        "vermoegen_eur": round(assets_total, 2),
+        "schulden_eur": round(logic.total_debts(debts), 2),
         "nettovermoegen_eur": round(total, 2),
         "level": f'{level["number"]} ({level["name"]})',
         "kategorien": [
             {
                 "kategorie": category,
                 "summe_eur": round(value, 2),
-                "anteil_prozent": round(value / total * 100, 1) if total else 0.0,
+                # Anteil am Vermögen ohne Schulden, damit die Anteile zusammen 100 % ergeben
+                "anteil_am_vermoegen_prozent": round(value / assets_total * 100, 1) if assets_total else 0.0,
             }
             for category, value in sorted(by_category.items(), key=lambda kv: kv[1], reverse=True)
         ],
         "vermoegenswerte": [
             {"name": a["name"], "kategorie": a["category"], "wert_eur": round(a["value"], 2)}
             for a in assets
+        ],
+        "schulden": [
+            {"name": d["name"], "art": d["category"], "betrag_eur": round(d["amount"], 2)}
+            for d in debts
         ],
         "sparziel": None,
     }
@@ -217,10 +231,11 @@ def run_tool(name, tool_input, current_net_worth, today=None):
             result["hinweis"] = "Der Betrag ist bereits erreicht."
         return result, False
 
-    return {"fehler": f"Unbekanntes Tool: {name}"}, True
+    valid = ", ".join(tool["name"] for tool in TOOLS)
+    return {"fehler": f"Unbekanntes Tool: {name}. Verfügbar sind: {valid}"}, True
 
 
-def ask(question, history, assets, goal, client=None):
+def ask(question, history, assets, debts, goal, client=None):
     """Stellt Claude eine Frage und gibt eine Answer zurück.
 
     history ist der bisherige Gesprächsverlauf im API-Format (Liste von Nachrichten).
@@ -232,8 +247,8 @@ def ask(question, history, assets, goal, client=None):
             raise MissingApiKeyError()
         client = anthropic.Anthropic()  # liest ANTHROPIC_API_KEY aus der Umgebung
 
-    current = logic.net_worth(assets)
-    context = build_context(assets, goal)
+    current = logic.net_worth(assets, debts)
+    context = build_context(assets, debts, goal)
     # Kopie des Verlaufs: Wir arbeiten darauf und übernehmen sie erst am Ende.
     messages = history + [{"role": "user", "content": format_user_message(question, context)}]
     tool_calls = []
@@ -245,7 +260,7 @@ def ask(question, history, assets, goal, client=None):
             system=SYSTEM_PROMPT,
             tools=TOOLS,
             messages=messages,
-            output_config={"effort": "medium"},
+            output_config={"effort": EFFORT},
             betas=[FALLBACK_BETA],
             fallbacks="default",
         )

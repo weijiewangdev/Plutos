@@ -94,9 +94,13 @@ def bar_html(fraction, big=False):
 # ---------------------------------------------------------------------------
 db.init_db()
 assets = db.get_assets()
+debts = db.get_debts()
 goal = db.get_goal()
-total = logic.net_worth(assets)
+assets_total = logic.total_assets(assets)  # nur Vermögenswerte, für Diagramm und Anteile
+debts_total = logic.total_debts(debts)
+total = logic.net_worth(assets, debts)     # Vermögen minus Schulden, für alles andere
 level = logic.get_level(total)
+badges = logic.get_badges(assets, debts, goal)
 
 # Meldung aus dem vorherigen Durchlauf anzeigen (siehe "flash" weiter unten)
 if "flash" in st.session_state:
@@ -115,7 +119,11 @@ st.markdown(
 
 col1, col2, col3 = st.columns(3)
 with col1:
-    card("Nettovermögen", logic.format_eur(total), f"{len(assets)} Vermögenswerte")
+    if debts:
+        sub = f"{logic.format_eur(assets_total)} Vermögen − {logic.format_eur(debts_total)} Schulden"
+    else:
+        sub = f"{len(assets)} Vermögenswerte · keine Schulden"
+    card("Nettovermögen", logic.format_eur(total), sub)
 with col2:
     if level["next_threshold"] is None:
         card("Level", f'{level["emoji"]} Max-Level', "Du hast alle Level geschafft!",
@@ -126,11 +134,13 @@ with col2:
              f"Noch {logic.format_eur(missing)} bis Level {level['number'] + 1}",
              bar_html(level["progress"]))
 with col3:
-    unlocked = sum(1 for badge in logic.get_badges(assets, goal) if badge[3])
-    card("Abzeichen", f"🏅 {unlocked} / 6", "Schalte alle frei!")
+    unlocked = sum(1 for badge in badges if badge[3])
+    card("Abzeichen", f"🏅 {unlocked} / {len(badges)}", "Schalte alle frei!")
 
 st.write("")
-tab_assets, tab_goal, tab_chat = st.tabs(["💰 Vermögen", "🎯 Sparziel", "🤖 Assistent"])
+tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
+    ["💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "🤖 Assistent"]
+)
 
 # ---------------------------------------------------------------------------
 # Tab 1: Vermögen erfassen und anzeigen
@@ -186,7 +196,7 @@ with tab_assets:
                 margin=dict(t=10, b=10, l=10, r=10),
                 height=340,
                 legend=dict(orientation="v", x=1, y=0.5),
-                annotations=[dict(text=f"<b>{logic.format_eur(total)}</b>",
+                annotations=[dict(text=f"<b>{logic.format_eur(assets_total)}</b>",
                                   showarrow=False, font=dict(size=18))],
                 separators=",.",  # deutsches Zahlenformat im Tooltip
             )
@@ -196,7 +206,8 @@ with tab_assets:
             columns = st.columns(min(len(labels), 4))
             for i, cat in enumerate(sorted(labels, key=by_category.get, reverse=True)):
                 with columns[i % len(columns)]:
-                    share = by_category[cat] / total if total else 0
+                    # Anteil am Vermögen ohne Schulden, sonst ergäbe die Summe mehr als 100 %
+                    share = by_category[cat] / assets_total if assets_total else 0
                     card(f"{logic.CATEGORIES[cat]} {cat}", logic.format_eur(by_category[cat]),
                          f"{share:.0%} vom Vermögen", compact=True)
                     st.write("")
@@ -225,7 +236,68 @@ with tab_assets:
                 st.rerun()
 
 # ---------------------------------------------------------------------------
-# Tab 2: Sparziel
+# Tab 2: Schulden erfassen und anzeigen
+# ---------------------------------------------------------------------------
+DEBT_COLOR = "#F43F5E"
+
+with tab_debts:
+    left, right = st.columns([1, 1.4], gap="large")
+
+    with left:
+        st.subheader("Neue Schuld hinzufügen")
+        with st.form("debt_form", clear_on_submit=True):
+            debt_name = st.text_input("Name", placeholder="z. B. Handy-Ratenkauf")
+            debt_category = st.selectbox(
+                "Art",
+                list(logic.DEBT_CATEGORIES),
+                format_func=lambda c: f"{logic.DEBT_CATEGORIES[c]} {c}",
+            )
+            debt_amount = st.number_input("Offener Betrag (€)", min_value=0.0, step=10.0, format="%.2f")
+            debt_submitted = st.form_submit_button("➕ Hinzufügen", width="stretch")
+
+        if debt_submitted:
+            if not debt_name.strip():
+                st.error("Bitte gib einen Namen ein.")
+            else:
+                db.add_debt(debt_name.strip(), debt_category, debt_amount)
+                st.session_state["flash"] = f"{logic.DEBT_CATEGORIES[debt_category]} {debt_name.strip()} erfasst"
+                st.rerun()
+
+        st.caption("Trage hier ein, was du noch zurückzahlen musst. "
+                   "Schulden werden vom Vermögen abgezogen.")
+
+    with right:
+        st.subheader("Deine Bilanz")
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            card("Vermögen", logic.format_eur(assets_total), compact=True)
+        with c2:
+            card("Schulden", f"− {logic.format_eur(debts_total)}", compact=True)
+        with c3:
+            card("Nettovermögen", logic.format_eur(total), compact=True)
+        st.write("")
+
+        if not debts:
+            st.success("Keine Schulden erfasst. Stark! 💪")
+        for debt in debts:
+            row, button = st.columns([12, 1], vertical_alignment="center")
+            with row:
+                st.markdown(
+                    f'<div class="asset-row" style="--c:{DEBT_COLOR}">'
+                    f'<span class="emoji">{logic.DEBT_CATEGORIES[debt["category"]]}</span>'
+                    f'<div><div class="name">{html.escape(debt["name"])}</div>'
+                    f'<div class="cat">{debt["category"]}</div></div>'
+                    f'<span class="val">− {logic.format_eur(debt["amount"])}</span></div>',
+                    unsafe_allow_html=True,
+                )
+            with button:
+                if st.button("🗑️", key=f"del_debt_{debt['id']}", help="Löschen"):
+                    db.delete_debt(debt["id"])
+                    st.session_state["flash"] = f"{debt['name']} gelöscht"
+                    st.rerun()
+
+# ---------------------------------------------------------------------------
+# Tab 3: Sparziel
 # ---------------------------------------------------------------------------
 with tab_goal:
     left, right = st.columns([1, 1.4], gap="large")
@@ -252,7 +324,7 @@ with tab_goal:
                     st.session_state["celebrate"] = True
                 st.rerun()
 
-        st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen.")
+        st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen (Vermögen minus Schulden).")
 
     with right:
         if not goal:
@@ -283,7 +355,7 @@ with tab_goal:
 
     st.subheader("🏅 Abzeichen")
     badge_columns = st.columns(6)
-    for column, (icon, title, desc, is_unlocked) in zip(badge_columns, logic.get_badges(assets, goal)):
+    for column, (icon, title, desc, is_unlocked) in zip(badge_columns, badges):
         with column:
             state = "unlocked" if is_unlocked else "locked"
             st.markdown(
@@ -293,7 +365,7 @@ with tab_goal:
             )
 
 # ---------------------------------------------------------------------------
-# Tab 3: KI-Assistent
+# Tab 4: KI-Assistent
 # ---------------------------------------------------------------------------
 TOOL_LABELS = {
     "berechne_monate_bis_betrag": "Monate bis zum Betrag",
@@ -360,7 +432,8 @@ with tab_chat:
             show_chat_message(user_message)
             with st.spinner("Denke nach …"):
                 try:
-                    answer = assistant.ask(question, st.session_state["chat_api_history"], assets, goal)
+                    answer = assistant.ask(question, st.session_state["chat_api_history"],
+                                           assets, debts, goal)
                 except Exception as error:  # alle Fehler landen als verständliche Meldung im Chat
                     answer = None
                     st.error(assistant.friendly_error(error))

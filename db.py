@@ -41,6 +41,19 @@ def init_db(db_path=DB_PATH):
             )
             """
         )
+        # Schulden stehen in einer eigenen Tabelle. Der Betrag wird positiv gespeichert,
+        # abgezogen wird er erst in logic.net_worth().
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS debts (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                name       TEXT    NOT NULL,
+                category   TEXT    NOT NULL,
+                amount     REAL    NOT NULL CHECK (amount >= 0),
+                created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
         # Es gibt genau ein Sparziel. CHECK (id = 1) verhindert eine zweite Zeile.
         conn.execute(
             """
@@ -77,6 +90,30 @@ def delete_asset(asset_id, db_path=DB_PATH):
     """Löscht einen Vermögenswert anhand seiner id."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
+
+
+def add_debt(name, category, amount, db_path=DB_PATH):
+    """Speichert eine neue Schuld (Betrag positiv, z. B. 1200 für 1.200 € Kredit)."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO debts (name, category, amount) VALUES (?, ?, ?)",
+            (name, category, amount),
+        )
+
+
+def get_debts(db_path=DB_PATH):
+    """Gibt alle Schulden als Liste von dicts zurück, die größten zuerst."""
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, name, category, amount FROM debts ORDER BY amount DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def delete_debt(debt_id, db_path=DB_PATH):
+    """Löscht eine Schuld anhand ihrer id."""
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM debts WHERE id = ?", (debt_id,))
 
 
 def save_goal(name, target, monthly_rate, db_path=DB_PATH):

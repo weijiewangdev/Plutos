@@ -1,0 +1,60 @@
+"""Tests für die Datenbank. Jeder Test bekommt eine eigene, leere Datenbank (tmp_path)."""
+
+import sqlite3
+
+import pytest
+
+import db
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    path = tmp_path / "test.db"
+    db.init_db(path)
+    return path
+
+
+def test_assets_roundtrip(db_path):
+    db.add_asset("Giro", "Bankkonto", 100, db_path)
+    db.add_asset("ETF", "Depot", 500, db_path)
+    assets = db.get_assets(db_path)
+    assert [a["name"] for a in assets] == ["ETF", "Giro"]  # wertvollste zuerst
+    db.delete_asset(assets[0]["id"], db_path)
+    assert [a["name"] for a in db.get_assets(db_path)] == ["Giro"]
+
+
+def test_debts_roundtrip(db_path):
+    db.add_debt("Handy", "Ratenkauf", 600, db_path)
+    db.add_debt("Dispo", "Dispo", 900, db_path)
+    debts = db.get_debts(db_path)
+    assert [(d["name"], d["amount"]) for d in debts] == [("Dispo", 900.0), ("Handy", 600.0)]
+    db.delete_debt(debts[0]["id"], db_path)
+    assert [d["name"] for d in db.get_debts(db_path)] == ["Handy"]
+
+
+def test_negative_amounts_are_rejected(db_path):
+    with pytest.raises(sqlite3.IntegrityError):
+        db.add_debt("Falsch", "Kredit", -1, db_path)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.add_asset("Falsch", "Depot", -1, db_path)
+
+
+def test_goal_is_overwritten(db_path):
+    assert db.get_goal(db_path) is None
+    db.save_goal("Auto", 5000, 100, db_path)
+    db.save_goal("Reise", 2000, 50, db_path)
+    assert db.get_goal(db_path) == {"name": "Reise", "target": 2000.0, "monthly_rate": 50.0}
+
+
+def test_init_db_adds_debts_table_to_existing_database(tmp_path):
+    """Eine Datenbank aus Etappe 1 (ohne Schulden-Tabelle) bekommt die Tabelle beim Start dazu."""
+    path = tmp_path / "alt.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE assets (id INTEGER PRIMARY KEY, name TEXT, category TEXT, value REAL, created_at TEXT)")
+    conn.execute("INSERT INTO assets VALUES (1, 'Giro', 'Bankkonto', 100, '2026-01-01')")
+    conn.commit()
+    conn.close()
+
+    db.init_db(path)
+    assert db.get_debts(path) == []
+    assert db.get_assets(path)[0]["name"] == "Giro"  # alte Daten bleiben erhalten

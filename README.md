@@ -19,12 +19,24 @@ Sparziel und steigst dabei Level auf und sammelst Abzeichen.
 
 - Neuer Tab **🤖 Assistent** mit Chat. Fragen in normaler Sprache, z. B.
   „Wie lange brauche ich noch bis 50.000 €?“ oder „Wie ist mein Vermögen verteilt?“
-- Läuft über die Claude API (Modell `claude-opus-5-5`, Python-SDK `anthropic`)
+- Läuft über die Claude API (Modell `claude-sonnet-5-5`, Python-SDK `anthropic`)
 - Claude bekommt zu jeder Frage den aktuellen Datenstand aus der App
 - **Alle Zahlen rechnet `logic.py`**, nicht das Sprachmodell. Unter jeder Antwort zeigt
   „🧮 So hat die App gerechnet“, welche Rechnung gelaufen ist
 - Antwortet auf Deutsch, freundlich und **ohne konkrete Anlageempfehlungen**
 - Der Chatverlauf bleibt erhalten, bis du die Seite neu lädst oder „Chat leeren“ klickst
+
+## Funktionen (Etappe 3): Schulden
+
+- Neuer Tab **💳 Schulden**: Name, Art (Kredit, Ratenkauf, Dispo, Studienkredit,
+  Privat geliehen, Sonstiges) und offener Betrag
+- **Nettovermögen = Vermögen − Schulden**, angezeigt in der Kopfzeile und als Bilanz
+  im Schulden-Tab. Es kann auch negativ sein
+- Level, Sparziel-Fortschritt, Restdauer und Abzeichen rechnen mit dem Nettovermögen;
+  das Diagramm und die Kategorie-Anteile zeigen das Vermögen ohne Schulden
+- Der Assistent kennt die Schulden und unterscheidet Vermögen und Nettovermögen
+- Der Assistent nutzt jetzt `claude-sonnet-5-5` statt Opus (etwa halbe Kosten pro Token)
+- Automatische Tests mit `pytest` (siehe unten)
 
 ## API-Key einrichten
 
@@ -39,7 +51,7 @@ Sparziel und steigst dabei Level auf und sammelst Abzeichen.
 ganz normal, nur der Assistent zeigt dann eine Anleitung statt des Chats.
 
 **Datenschutz:** Wenn du den Assistenten nutzt, werden deine erfassten Vermögenswerte
-(Name, Kategorie, Wert), dein Sparziel und deine Frage an die Claude API von Anthropic
+und Schulden (jeweils Name, Kategorie, Betrag), dein Sparziel und deine Frage an die Claude API von Anthropic
 gesendet. Ohne Nutzung des Assistenten verlässt nichts deinen Rechner.
 
 ## Installation und Start
@@ -68,13 +80,29 @@ streamlit run app.py
 
 Die App öffnet sich unter http://localhost:8501.
 
+## Tests
+
+```bash
+python -m pytest
+```
+
+Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
+
+- `test_logic.py`: alle Rechnungen, z. B. Nettovermögen mit Schulden, Aufrunden der Monate,
+  negatives Nettovermögen
+- `test_db.py`: Speichern, Lesen, Löschen in einer frischen Test-Datenbank, Ablehnen negativer
+  Beträge und das Nachrüsten der Schulden-Tabelle in einer alten Datenbank
+- `test_assistant.py`: Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem
+  simulierten Claude statt der echten API
+
 ## Projektaufbau
 
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Summen, Monate bis zum Ziel, nötige Sparrate, Level, Abzeichen, Euro-Formatierung |
-| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen speichern, lesen und löschen, Sparziel speichern |
+| `logic.py` | Reine Rechenlogik: Vermögen, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Level, Abzeichen, Euro-Formatierung |
+| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen und löschen, Sparziel speichern |
+| `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |
 | `.streamlit/config.toml` | Farben und Theme der App |
 | `.env.example` | Vorlage für die `.env`-Datei mit dem API-Key |
@@ -102,8 +130,8 @@ Claude API ──► braucht Claude eine Rechnung? ──ja──► Tool-Aufruf
 Claude formuliert die Antwort mit genau diesen Zahlen
 ```
 
-- **Datenkontext:** Bei jeder Frage geht ein frischer JSON-Block mit Nettovermögen,
-  Kategorien samt Anteil, allen Vermögenswerten und dem Sparziel (inkl. fehlendem Betrag,
+- **Datenkontext:** Bei jeder Frage geht ein frischer JSON-Block mit Vermögen, Schulden,
+  Nettovermögen, Kategorien samt Anteil, allen Vermögenswerten und Schulden und dem Sparziel (inkl. fehlendem Betrag,
   Fortschritt und Monaten bis zum Ziel) mit. Alle Werte darin berechnet `logic.py`.
 - **Tools:** Für Fragen, deren Antwort nicht schon im Kontext steht, hat Claude zwei Werkzeuge:
   `berechne_monate_bis_betrag` (Dauer bis zu einem beliebigen Betrag) und
@@ -111,24 +139,31 @@ Claude formuliert die Antwort mit genau diesen Zahlen
   wann es sie aufruft; ausgeführt werden sie lokal in Python.
 - **Systemprompt:** legt Rolle, Umgang mit den Daten, das Rechenverbot, die Grenze zur
   Anlageberatung und den Stil fest (siehe `SYSTEM_PROMPT` in `assistant.py`).
-- **Sicherheitsnetz:** Lehnt das Modell eine Anfrage ab, beantwortet die API sie automatisch
-  mit einem Ersatzmodell (`fallbacks="default"`).
+- **Sicherheitsnetz:** Lehnt das Modell eine Anfrage in bestimmten Sicherheitskategorien ab,
+  beantwortet die API sie automatisch mit einem Ersatzmodell (`fallbacks="default"`).
+- **Modell und Effort:** `claude-sonnet-5-5` mit Effort `medium` (Konstanten `MODEL` und
+  `EFFORT` oben in `assistant.py`).
 
 ## Wie die Berechnung funktioniert
 
-- **Nettovermögen** = Summe aller erfassten Werte (Schulden kommen in einer späteren Etappe dazu).
+- **Vermögen** = Summe aller erfassten Werte.
+- **Nettovermögen** = Vermögen − Schulden. Es kann negativ sein.
+- **Kategorie-Anteile** beziehen sich auf das Vermögen ohne Schulden, damit sie zusammen 100 % ergeben.
 - **Bereits gespart** für das Sparziel = aktuelles Nettovermögen.
 - **Monate bis zum Ziel** = (Ziel − Nettovermögen) ÷ Sparrate, **aufgerundet**.
-  Beispiel: 5.430 € fehlen, 250 € pro Monat → 21,7 → **22 Monate**.
+  Beispiel: 5.120 € Vermögen, 620 € Schulden, Ziel 12.000 €, 250 € pro Monat
+  → 7.500 € fehlen → 7.500 ÷ 250 = **30 Monate**.
   Ist das Ziel schon erreicht, sind es 0 Monate. Bei einer Sparrate von 0 € wird es nie erreicht.
 
 ## Datenbank
 
-Zwei Tabellen in `finanzen.db`:
+Drei Tabellen in `finanzen.db`:
 
 - `assets`: `id`, `name`, `category`, `value`, `created_at`
+- `debts`: `id`, `name`, `category`, `amount` (positiv gespeichert), `created_at`
 - `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`
 
-Die Datei wird beim ersten Start automatisch angelegt und ist per `.gitignore` vom Repo
+Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt
+die Schulden-Tabelle also automatisch dazu. Die Datei ist per `.gitignore` vom Repo
 ausgeschlossen, damit deine persönlichen Zahlen nicht auf GitHub landen.
 Zum Zurücksetzen einfach `finanzen.db` löschen.

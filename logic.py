@@ -31,7 +31,17 @@ CATEGORY_COLORS = {
     "Auto": "#64748B",
 }
 
-# Level-System: ab welchem Vermögen man welches Level erreicht.
+# Arten von Schulden -> Emoji
+DEBT_CATEGORIES = {
+    "Kredit": "🏦",
+    "Ratenkauf": "🛒",
+    "Dispo": "💳",
+    "Studienkredit": "🎓",
+    "Privat geliehen": "🤝",
+    "Sonstiges": "📄",
+}
+
+# Level-System: ab welchem Nettovermögen man welches Level erreicht.
 LEVELS = [
     (0, "Sparschwein-Rookie", "🐣"),
     (1_000, "Münzsammler", "🪙"),
@@ -56,9 +66,19 @@ def format_eur(value):
     return f"{text} €"
 
 
-def net_worth(assets):
-    """Summe aller Vermögenswerte."""
+def total_assets(assets):
+    """Summe aller Vermögenswerte (Brutto, ohne Schulden)."""
     return sum(asset["value"] for asset in assets)
+
+
+def total_debts(debts):
+    """Summe aller Schulden."""
+    return sum(debt["amount"] for debt in debts)
+
+
+def net_worth(assets, debts):
+    """Nettovermögen = Vermögen minus Schulden. Kann auch negativ sein."""
+    return total_assets(assets) - total_debts(debts)
 
 
 def totals_by_category(assets):
@@ -132,7 +152,8 @@ def get_level(value):
     if is_max:
         progress = 1.0
     else:
-        progress = (value - threshold) / (next_threshold - threshold)
+        # max(0, ...): bei negativem Nettovermögen bleibt der Balken leer statt negativ
+        progress = max(0.0, (value - threshold) / (next_threshold - threshold))
 
     return {
         "number": index + 1,
@@ -143,10 +164,10 @@ def get_level(value):
     }
 
 
-def get_badges(assets, goal):
+def get_badges(assets, debts, goal):
     """Abzeichen, die man freischalten kann. Gibt (emoji, titel, beschreibung, freigeschaltet) zurück."""
     categories = set(totals_by_category(assets))
-    progress = goal_progress(net_worth(assets), goal["target"]) if goal else 0.0
+    progress = goal_progress(net_worth(assets, debts), goal["target"]) if goal else 0.0
 
     return [
         ("🌱", "Erster Schritt", "Ersten Vermögenswert erfasst", len(assets) >= 1),

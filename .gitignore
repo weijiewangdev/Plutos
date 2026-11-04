@@ -4,6 +4,7 @@
 # Python-Cache
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Lokale Datenbank mit deinen persönlichen Finanzdaten: gehört nicht ins Repo!
 *.db
