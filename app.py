@@ -157,18 +157,90 @@ def milestones_html(milestones, current, target):
     return f'<div class="milestones">{"".join(rows)}</div>'
 
 
+def asset_form_fields(asset=None):
+    """Die Eingabefelder für einen Vermögenswert, gebraucht im Tab, im Onboarding und in den Dialogen.
+
+    Mit `asset` sind die Felder vorausgefüllt (zum Bearbeiten). Muss innerhalb von st.form stehen.
+    """
+    categories = list(logic.CATEGORIES)
+    name = st.text_input("Name", value=asset["name"] if asset else "", placeholder="z. B. Jordan 1 Chicago")
+    category = st.selectbox(
+        "Kategorie", categories, index=categories.index(asset["category"]) if asset else 0,
+        format_func=lambda c: f"{logic.CATEGORIES[c]} {c}",
+    )
+    value = st.number_input("Aktueller Wert (€)", min_value=0.0, step=10.0, format="%.2f",
+                            value=float(asset["value"]) if asset else 0.0)
+    return name, category, value
+
+
+def goal_form_fields(goal=None):
+    """Die Eingabefelder für das Sparziel. Muss innerhalb von st.form stehen."""
+    name = st.text_input("Wofür sparst du?", value=goal["name"] if goal else "",
+                         placeholder="z. B. Erstes eigenes Auto")
+    target = st.number_input("Zielbetrag (€)", min_value=1.0, step=100.0, format="%.2f",
+                             value=float(goal["target"]) if goal else 10_000.0)
+    monthly_rate = st.number_input("Monatliche Sparrate (€)", min_value=0.0, step=10.0, format="%.2f",
+                                   value=float(goal["monthly_rate"]) if goal else 200.0)
+    return name, target, monthly_rate
+
+
+def save_new_asset(name, category, value):
+    """Prüft die Eingabe und speichert. Gibt True zurück, wenn gespeichert wurde."""
+    if not name.strip():
+        st.error("Bitte gib einen Namen ein.")
+        return False
+    db.add_asset(name.strip(), category, value)
+    # Den Toast merken wir uns in session_state, weil er beim Neustart (st.rerun) sonst verloren ginge.
+    st.session_state["flash"] = f"{logic.CATEGORIES[category]} {name.strip()} hinzugefügt! +XP"
+    return True
+
+
+def save_goal_from_form(name, target, monthly_rate):
+    """Prüft die Eingabe und speichert das Sparziel. Gibt True zurück, wenn gespeichert wurde."""
+    if not name.strip():
+        st.error("Bitte gib deinem Ziel einen Namen.")
+        return False
+    db.save_goal(name.strip(), target, monthly_rate)
+    st.session_state["flash"] = "🎯 Sparziel gespeichert!"
+    return True
+
+
+def empty_state(icon, title, text, button_label=None, key=None):
+    """Freundlicher Platzhalter statt einer leeren Tabelle oder eines leeren Diagramms.
+
+    Mit button_label gibt es darunter einen Button; die Funktion gibt dann zurück, ob er geklickt wurde.
+    """
+    st.markdown(
+        f'<div class="empty-state"><div class="empty-icon">{icon}</div>'
+        f'<div class="empty-title">{title}</div><div class="empty-text">{text}</div></div>',
+        unsafe_allow_html=True,
+    )
+    return bool(button_label) and st.button(button_label, key=key, type="primary", width="stretch")
+
+
+@st.dialog("Vermögenswert hinzufügen")
+def add_asset_dialog():
+    with st.form("add_asset_dialog_form"):
+        fields = asset_form_fields()
+        submitted = st.form_submit_button("➕ Hinzufügen", type="primary", width="stretch")
+    if submitted and save_new_asset(*fields):
+        st.rerun()
+
+
+@st.dialog("Sparziel setzen")
+def goal_dialog():
+    with st.form("goal_dialog_form"):
+        fields = goal_form_fields()
+        submitted = st.form_submit_button("💾 Ziel speichern", type="primary", width="stretch")
+    if submitted and save_goal_from_form(*fields):
+        st.rerun()
+
+
 @st.dialog("Vermögenswert bearbeiten")
 def edit_asset_dialog(asset):
     """Fenster mit einem vorausgefüllten Formular. Speichern schließt es durch den Neustart."""
     with st.form(f"edit_asset_{asset['id']}"):
-        new_name = st.text_input("Name", value=asset["name"])
-        categories = list(logic.CATEGORIES)
-        new_category = st.selectbox(
-            "Kategorie", categories, index=categories.index(asset["category"]),
-            format_func=lambda c: f"{logic.CATEGORIES[c]} {c}",
-        )
-        new_value = st.number_input("Aktueller Wert (€)", min_value=0.0, step=10.0, format="%.2f",
-                                    value=float(asset["value"]))
+        new_name, new_category, new_value = asset_form_fields(asset)
         saved = st.form_submit_button("💾 Speichern", type="primary", width="stretch")
     if saved:
         if not new_name.strip():
@@ -214,6 +286,99 @@ previous_snapshot = db.get_last_snapshot_before(today)
 # Meldung aus dem vorherigen Durchlauf anzeigen (siehe "flash" weiter unten)
 if "flash" in st.session_state:
     st.toast(st.session_state.pop("flash"))
+
+# ---------------------------------------------------------------------------
+# Onboarding für neue Nutzer: Willkommen -> erster Vermögenswert -> Sparziel.
+# Der aktuelle Schritt steht in session_state. Solange das Onboarding läuft,
+# beendet st.stop() das Skript, bevor Tabs und Feier-Logik kommen.
+# ---------------------------------------------------------------------------
+ONBOARDING_STEPS = ["Willkommen", "Vermögen", "Sparziel"]
+
+
+def onboarding_steps_html(current):
+    """Fortschrittsanzeige oben: erledigte Schritte mit Haken, der aktuelle hervorgehoben."""
+    items = []
+    for number, label in enumerate(ONBOARDING_STEPS, start=1):
+        state = "done" if number < current else "current" if number == current else "open"
+        mark = "✓" if number < current else number
+        items.append(f'<div class="ob-step {state}"><span class="ob-dot">{mark}</span>{label}</div>')
+    return (f'<div class="ob-steps">{"".join(items)}</div>'
+            f'<div class="ob-count">Schritt {current} von {len(ONBOARDING_STEPS)}</div>')
+
+
+def onboarding_intro_html(icon, title, text):
+    return (f'<div class="ob-intro"><div class="ob-icon">{icon}</div>'
+            f'<div class="ob-title">{title}</div><div class="ob-text">{text}</div></div>')
+
+
+def go_to_step(number):
+    st.session_state["onboarding_step"] = number
+    st.rerun()
+
+
+def finish_onboarding():
+    """Merkt sich in der Datenbank, dass das Onboarding erledigt ist, und öffnet das Dashboard."""
+    db.set_setting("onboarding_done", True)
+    # Ausgangsstand für die Feier setzen: Was im Onboarding freigeschaltet wurde
+    # (z. B. "Erster Schritt"), wird gleich danach auf dem Dashboard gefeiert.
+    if db.get_setting("achievements_seen") is None:
+        db.set_setting("achievements_seen", {"level": 1, "badges": []})
+    st.session_state.pop("onboarding_step", None)
+    st.rerun()
+
+
+if "onboarding_step" in st.session_state or logic.needs_onboarding(
+        assets, debts, goal, db.get_setting("onboarding_done", False)):
+    step = st.session_state.setdefault("onboarding_step", 1)
+    with st.container(key="onboarding"):
+        st.markdown(onboarding_steps_html(step), unsafe_allow_html=True)
+
+        if step == 1:
+            st.markdown(
+                onboarding_intro_html(
+                    "🚀", "Willkommen bei LevelUp Finanzen!",
+                    "Behalte dein ganzes Vermögen im Blick, vom Girokonto bis zu den Sneakern, "
+                    "und steig dabei Level für Level auf.")
+                + '<div class="ob-features">'
+                  '<div>💰 <b>Vermögen erfassen</b> und sehen, wie es sich verteilt</div>'
+                  '<div>🎯 <b>Sparziel setzen</b> und wissen, wann du es erreichst</div>'
+                  '<div>🏅 <b>Level und Abzeichen</b> für jeden Fortschritt sammeln</div>'
+                  '</div>'
+                  '<div class="ob-note">🔒 Deine Daten bleiben lokal auf deinem Rechner.</div>',
+                unsafe_allow_html=True,
+            )
+            if st.button("Los geht's →", type="primary", width="stretch"):
+                go_to_step(2)
+            if st.button("Überspringen", type="tertiary", width="stretch"):
+                finish_onboarding()
+
+        elif step == 2:
+            st.markdown(onboarding_intro_html(
+                "💰", "Dein erster Vermögenswert",
+                "Zum Beispiel dein Girokonto, ein ETF-Depot oder deine liebsten Sneaker. "
+                "Weitere kannst du später jederzeit hinzufügen."), unsafe_allow_html=True)
+            with st.form("onboarding_asset"):
+                fields = asset_form_fields()
+                submitted = st.form_submit_button("Speichern und weiter →", type="primary", width="stretch")
+            if submitted and save_new_asset(*fields):
+                go_to_step(3)
+            if st.button("Später", type="tertiary", width="stretch"):
+                go_to_step(3)
+
+        else:
+            st.markdown(onboarding_intro_html(
+                "🎯", "Dein Sparziel",
+                "Wofür sparst du gerade? Die App rechnet dir aus, wann du es mit deiner "
+                "Sparrate erreichst."), unsafe_allow_html=True)
+            with st.form("onboarding_goal"):
+                fields = goal_form_fields()
+                submitted = st.form_submit_button("Ziel speichern und loslegen 🎉", type="primary",
+                                                  width="stretch")
+            if submitted and save_goal_from_form(*fields):
+                finish_onboarding()
+            if st.button("Später", type="tertiary", width="stretch"):
+                finish_onboarding()
+    st.stop()
 
 # ---------------------------------------------------------------------------
 # Neue Erfolge erkennen und feiern
@@ -283,6 +448,18 @@ with tab_home:
         f'<div class="hero-sub">{breakdown}</div></div>',
         unsafe_allow_html=True,
     )
+
+    # Hinweis mit Button, solange noch etwas Wichtiges fehlt
+    if not assets and not debts:
+        if empty_state("🌱", "Noch keine Einträge",
+                       "Leg deinen ersten Vermögenswert an, dann füllt sich dein Dashboard.",
+                       "➕ Ersten Vermögenswert anlegen", key="empty_home_asset"):
+            add_asset_dialog()
+    elif not goal:
+        if empty_state("🎯", "Noch kein Sparziel",
+                       "Mit einem Ziel siehst du, wann du es bei deiner Sparrate erreichst.",
+                       "🎯 Sparziel setzen", key="empty_home_goal"):
+            goal_dialog()
 
     # Vier Karten darunter
     category_count = len(logic.totals_by_category(assets))
@@ -381,30 +558,22 @@ with tab_assets:
         st.subheader("Neuen Vermögenswert hinzufügen")
         # Ein Formular schickt alle Felder gemeinsam ab, erst beim Klick auf den Button.
         with st.form("asset_form", clear_on_submit=True):
-            name = st.text_input("Name", placeholder="z. B. Jordan 1 Chicago")
-            category = st.selectbox(
-                "Kategorie",
-                list(logic.CATEGORIES),
-                format_func=lambda c: f"{logic.CATEGORIES[c]} {c}",
-            )
-            value = st.number_input("Aktueller Wert (€)", min_value=0.0, step=10.0, format="%.2f")
+            fields = asset_form_fields()
             submitted = st.form_submit_button("➕ Hinzufügen", width="stretch")
 
-        if submitted:
-            if not name.strip():
-                st.error("Bitte gib einen Namen ein.")
-            else:
-                db.add_asset(name.strip(), category, value)
-                # st.rerun() startet das Skript neu, damit alle Zahlen oben aktuell sind.
-                # Den Toast merken wir uns in session_state, weil er sonst beim Neustart verloren ginge.
-                st.session_state["flash"] = f"{logic.CATEGORIES[category]} {name.strip()} hinzugefügt! +XP"
-                st.rerun()
+        # st.rerun() startet das Skript neu, damit alle Zahlen oben aktuell sind.
+        if submitted and save_new_asset(*fields):
+            st.rerun()
 
     with right:
         st.subheader("Verteilung nach Kategorie")
         by_category = logic.totals_by_category(assets)
         if not by_category:
-            st.info("Noch keine Daten. Füge links deinen ersten Vermögenswert hinzu! 🌱")
+            if empty_state("🍩", "Noch keine Einträge",
+                           "Leg deinen ersten Vermögenswert an. Hier siehst du dann, "
+                           "wie sich dein Vermögen auf die Kategorien verteilt.",
+                           "➕ Ersten Vermögenswert anlegen", key="empty_assets"):
+                add_asset_dialog()
         else:
             labels = list(by_category)
             fig = go.Figure(
@@ -447,9 +616,9 @@ with tab_assets:
                 )
             st.markdown(f'<div class="cat-grid">{"".join(tiles)}</div>', unsafe_allow_html=True)
 
-    st.subheader("Deine Vermögenswerte")
-    if not assets:
-        st.caption("Hier erscheinen deine Einträge.")
+    # Die Liste erscheint erst, wenn es Einträge gibt; vorher zeigt rechts der Platzhalter den Weg.
+    if assets:
+        st.subheader("Deine Vermögenswerte")
     for asset in assets:
         share = asset["value"] / assets_total if assets_total else 0
         # Eine waagrechte Zeile: links die Karte (nimmt den Platz), rechts die beiden Buttons.
@@ -508,7 +677,9 @@ with tab_debts:
         st.write("")
 
         if not debts:
-            st.success("Keine Schulden erfasst. Stark! 💪")
+            empty_state("💪", "Schuldenfrei!",
+                        "Hier ist nichts offen. Zahlst du etwas ab, zum Beispiel einen Ratenkauf, "
+                        "trag es im Formular ein.")
         for debt in debts:
             with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
                 st.markdown(
@@ -528,28 +699,19 @@ with tab_goal:
     with left:
         st.subheader("Dein Sparziel")
         with st.form("goal_form"):
-            goal_name = st.text_input("Wofür sparst du?", value=goal["name"] if goal else "",
-                                      placeholder="z. B. Erstes eigenes Auto")
-            target = st.number_input("Zielbetrag (€)", min_value=1.0, step=100.0, format="%.2f",
-                                     value=float(goal["target"]) if goal else 10_000.0)
-            monthly_rate = st.number_input("Monatliche Sparrate (€)", min_value=0.0, step=10.0,
-                                           format="%.2f",
-                                           value=float(goal["monthly_rate"]) if goal else 200.0)
+            fields = goal_form_fields(goal)
             saved = st.form_submit_button("💾 Ziel speichern", width="stretch")
 
-        if saved:
-            if not goal_name.strip():
-                st.error("Bitte gib deinem Ziel einen Namen.")
-            else:
-                db.save_goal(goal_name.strip(), target, monthly_rate)
-                st.session_state["flash"] = "🎯 Sparziel gespeichert!"
-                st.rerun()  # ist das Ziel schon erreicht, feiert das Abzeichen „Ziel erreicht“
+        if saved and save_goal_from_form(*fields):
+            st.rerun()  # ist das Ziel schon erreicht, feiert das Abzeichen „Ziel erreicht“
 
         st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen (Vermögen minus Schulden).")
 
     with right:
         if not goal:
-            st.info("Setze links ein Sparziel, um deinen Fortschritt zu sehen. 🎯")
+            empty_state("🎯", "Noch kein Sparziel",
+                        "Wofür sparst du? Trag dein Ziel ins Formular ein. Hier siehst du dann "
+                        "deinen Fortschritt, die Meilensteine und wann du es erreichst.")
         else:
             progress = logic.goal_progress(total, goal["target"])
             months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])

@@ -77,6 +77,14 @@ def test_target_month():
     assert logic.target_month(28, date(2026, 11, 4)) == "März 2029"
 
 
+def test_needs_onboarding():
+    goal = {"name": "Auto", "target": 5000, "monthly_rate": 100}
+    assert logic.needs_onboarding([], [], None, done=False) is True       # ganz neu
+    assert logic.needs_onboarding([], [], None, done=True) is False       # schon durchlaufen/übersprungen
+    assert logic.needs_onboarding([{"value": 1}], [], None, done=False) is False  # hat schon Daten
+    assert logic.needs_onboarding([], [], goal, done=False) is False
+
+
 def test_goal_milestones():
     milestones = logic.goal_milestones(6_000, 12_000)
     assert [(m["percent"], m["amount"], m["reached"]) for m in milestones] == [

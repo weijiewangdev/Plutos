@@ -22,6 +22,24 @@ Sparziel und steigst dabei Level auf und sammelst Abzeichen.
 - **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 6 Abzeichen
 - **Lokale Speicherung** in einer SQLite-Datei (`finanzen.db`)
 
+## Erster Start: Onboarding und leere Zustände
+
+Wer die App zum ersten Mal öffnet (noch keine Daten), sieht ein kurzes **Onboarding** in drei
+Schritten mit Fortschrittsanzeige:
+
+1. **Willkommen:** was die App kann, Hinweis, dass die Daten lokal bleiben
+2. **Erster Vermögenswert:** dasselbe Formular wie im Tab Vermögen
+3. **Sparziel:** Name, Zielbetrag, Sparrate
+
+Jeder Schritt lässt sich überspringen. Danach merkt sich die App in der Tabelle `settings`
+(`onboarding_done`), dass es erledigt ist. Was im Onboarding freigeschaltet wurde
+(z. B. „Erster Schritt“), wird anschließend auf dem Dashboard gefeiert.
+
+Statt leerer Tabellen oder Diagramme zeigt die App **freundliche Platzhalter**, wo es passt mit
+Button: „Noch keine Einträge, leg deinen ersten Vermögenswert an“ auf der Übersicht und im
+Tab Vermögen (der Button öffnet ein Fenster zum Anlegen), „Noch kein Sparziel“ mit Button auf der
+Übersicht, „Schuldenfrei!“ bei den Schulden.
+
 ## Startseite: Dashboard
 
 Der erste Tab **🏠 Übersicht** zeigt auf einen Blick:
@@ -241,7 +259,8 @@ Fünf Tabellen in `finanzen.db`:
 - `assets`: `id`, `name`, `category`, `value`, `created_at`
 - `debts`: `id`, `name`, `category`, `amount` (positiv gespeichert), `created_at`
 - `net_worth_history`: `day` (ein Eintrag pro Tag), `value`
-- `settings`: `key`, `value` (JSON), z. B. welche Erfolge schon gefeiert wurden
+- `settings`: `key`, `value` (JSON), z. B. welche Erfolge schon gefeiert wurden und ob das
+  Onboarding erledigt ist
 - `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`
 
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt

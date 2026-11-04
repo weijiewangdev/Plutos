@@ -133,6 +133,11 @@ def goal_progress(current, target):
     return max(0.0, min(current / target, 1.0))
 
 
+def needs_onboarding(assets, debts, goal, done):
+    """Das Onboarding sehen nur neue Nutzer: noch keine Daten und noch nicht durchlaufen."""
+    return not done and not assets and not debts and goal is None
+
+
 # Zwischenziele auf dem Weg zum Sparziel (Anteil am Zielbetrag)
 MILESTONES = (0.25, 0.5, 0.75)
 
