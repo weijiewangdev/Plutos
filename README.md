@@ -13,8 +13,12 @@ Sparziel und steigst dabei Level auf und sammelst Abzeichen.
   Anteil, dazu ✏️ **Bearbeiten** (Fenster mit vorausgefülltem Formular) und 🗑️ **Löschen**
   (mit Rückfrage, damit nichts aus Versehen verschwindet)
 - **Sparziel:** Zielbetrag und monatliche Sparrate eingeben. Die App berechnet, wie viele
-  Monate es noch dauert und in welchem Monat du das Ziel erreichst, und zeigt einen
-  Fortschrittsbalken
+  Monate es noch dauert und in welchem Monat du das Ziel erreichst:
+  - großer **Fortschrittsring** (SVG) mit Punkten für die **Meilensteine 25, 50 und 75 %**;
+    daneben die Meilensteine als Liste, der nächste offene ist hervorgehoben
+  - ein Satz wie „Bei deiner Sparrate von 250,00 € erreichst du dein Ziel im Mai 2029.“
+  - **„Was wäre, wenn …“-Regler:** Sparrate verschieben und sofort sehen, wie viele Monate
+    du früher (oder später) am Ziel bist; mit einem Klick als neue Sparrate übernehmen
 - **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 6 Abzeichen
 - **Lokale Speicherung** in einer SQLite-Datei (`finanzen.db`)
 
@@ -173,7 +177,7 @@ Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Level, Abzeichen, Euro-Formatierung |
+| `logic.py` | Reine Rechenlogik: Vermögen, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
 | `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern (Vermögen) und löschen, Sparziel speichern |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |

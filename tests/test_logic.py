@@ -77,6 +77,21 @@ def test_target_month():
     assert logic.target_month(28, date(2026, 11, 4)) == "März 2029"
 
 
+def test_goal_milestones():
+    milestones = logic.goal_milestones(6_000, 12_000)
+    assert [(m["percent"], m["amount"], m["reached"]) for m in milestones] == [
+        (0.25, 3_000, True), (0.5, 6_000, True), (0.75, 9_000, False),  # genau 50 % zählt als erreicht
+    ]
+
+
+def test_months_saved():
+    # 7.000 € fehlen: mit 250 € 28 Monate, mit 350 € 20 Monate -> 8 Monate früher
+    assert logic.months_saved(5_000, 12_000, 250, 350) == 8
+    assert logic.months_saved(5_000, 12_000, 350, 250) == -8  # weniger sparen dauert länger
+    assert logic.months_saved(5_000, 12_000, 0, 250) is None  # mit 0 € nie am Ziel
+    assert logic.months_saved(12_000, 12_000, 250, 500) == 0  # schon erreicht
+
+
 def test_get_level():
     assert logic.get_level(0)["number"] == 1
     assert logic.get_level(7500)["number"] == 3

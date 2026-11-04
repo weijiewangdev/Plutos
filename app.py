@@ -1,4 +1,4 @@
-﻿"""Streamlit-Oberfläche. Starten mit:  streamlit run app.py
+"""Streamlit-Oberfläche. Starten mit:  streamlit run app.py
 
 Wichtig zum Verständnis: Streamlit führt dieses Skript bei JEDER Interaktion
 (Klick, Formular abschicken) komplett von oben nach unten neu aus.
@@ -6,6 +6,7 @@ Deshalb laden wir die Daten jedes Mal frisch aus der Datenbank.
 """
 
 import html
+import math
 from datetime import date
 from pathlib import Path
 
@@ -96,6 +97,64 @@ def entry_card_html(icon, color, name, category, amount_text, note=""):
         f'<div class="entry-amount"><div class="entry-value">{amount_text}</div>'
         f'<div class="entry-note">{note}</div></div></div>'
     )
+
+
+def goal_ring_html(progress, milestones):
+    """Runder Fortschrittsring als SVG, mit Punkten für die Meilensteine.
+
+    Trick: Der Ring ist ein Kreis mit gestrichelter Linie. stroke-dasharray ist der Umfang,
+    stroke-dashoffset verschiebt den Strich so, dass nur der erreichte Anteil sichtbar ist.
+    """
+    radius = 84
+    circumference = 2 * math.pi * radius
+    offset = circumference * (1 - progress)
+    # Bei 0 % keinen Strich zeichnen, sonst sieht man wegen der runden Enden einen Punkt.
+    fill = "" if progress <= 0 else (
+        f'<circle class="ring-fill" cx="100" cy="100" r="{radius}" stroke="url(#ringGradient)" '
+        f'stroke-dasharray="{circumference:.2f}" stroke-dashoffset="{offset:.2f}" '
+        f'style="--circ:{circumference:.2f}" transform="rotate(-90 100 100)"/>'
+    )
+    dots = []
+    for milestone in milestones:
+        # Position auf dem Kreis: oben starten (0 %), im Uhrzeigersinn
+        angle = 2 * math.pi * milestone["percent"]
+        x = 100 + radius * math.sin(angle)
+        y = 100 - radius * math.cos(angle)
+        state = "reached" if milestone["reached"] else "open"
+        dots.append(f'<circle class="ring-dot {state}" cx="{x:.1f}" cy="{y:.1f}" r="8"/>')
+    return (
+        '<div class="goal-ring"><svg viewBox="0 0 200 200" role="img" '
+        f'aria-label="{progress:.0%} des Sparziels erreicht">'
+        '<defs><linearGradient id="ringGradient" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0" class="ring-stop-1"/><stop offset="1" class="ring-stop-2"/>'
+        '</linearGradient></defs>'
+        f'<circle class="ring-track" cx="100" cy="100" r="{radius}"/>{fill}{"".join(dots)}</svg>'
+        f'<div class="ring-center"><div class="ring-percent">{progress:.0%}</div>'
+        '<div class="ring-label">geschafft</div></div></div>'
+    )
+
+
+def milestones_html(milestones, current, target):
+    """Liste der Meilensteine plus das Ziel selbst. Der nächste offene wird hervorgehoben."""
+    rows = []
+    steps = milestones + [{"percent": 1.0, "amount": target, "reached": current >= target}]
+    next_found = False
+    for step in steps:
+        is_goal = step["percent"] == 1.0
+        if step["reached"]:
+            state, icon, note = "reached", "✅", "erreicht"
+        else:
+            state = "open" if next_found else "next"
+            next_found = True
+            icon = "🏆" if is_goal else "🏁"
+            note = f"noch {logic.format_eur(step['amount'] - current)}"
+        title = "Ziel" if is_goal else f"{step['percent']:.0%}"
+        rows.append(
+            f'<div class="milestone {state}"><span class="ms-icon">{icon}</span>'
+            f'<div><div class="ms-title">{title} · {logic.format_eur(step["amount"])}</div>'
+            f'<div class="ms-note">{note}</div></div></div>'
+        )
+    return f'<div class="milestones">{"".join(rows)}</div>'
 
 
 @st.dialog("Vermögenswert bearbeiten")
@@ -494,26 +553,78 @@ with tab_goal:
         else:
             progress = logic.goal_progress(total, goal["target"])
             months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
+            milestones = logic.goal_milestones(total, goal["target"])
+            rate_text = logic.format_eur(goal["monthly_rate"])
 
             st.subheader(f"🎯 {goal['name']}")
-            st.markdown(f"### {progress:.0%} geschafft")
-            st.markdown(bar_html(progress, big=True), unsafe_allow_html=True)
-            st.caption(f"{logic.format_eur(total)} von {logic.format_eur(goal['target'])}")
-            st.write("")
+            # Ring links, Meilensteine rechts (auf dem Handy untereinander)
+            st.markdown(
+                f'<div class="goal-hero">{goal_ring_html(progress, milestones)}'
+                f'{milestones_html(milestones, total, goal["target"])}</div>',
+                unsafe_allow_html=True,
+            )
+
+            # Der motivierende Satz, je nach Lage
+            if months == 0:
+                sentence = "🏆 <b>Geschafft!</b> Du hast dein Ziel erreicht. Zeit für ein neues?"
+            elif months is None:
+                sentence = ("⏸️ Mit 0 € Sparrate kommst du leider nicht ans Ziel. "
+                            "Probier unten aus, was schon eine kleine Rate bewirkt.")
+            else:
+                sentence = (f"📅 Bei deiner Sparrate von <b>{rate_text}</b> erreichst du dein Ziel "
+                            f"im <b>{logic.target_month(months)}</b>.")
+            st.markdown(f'<div class="goal-sentence">{sentence}</div>', unsafe_allow_html=True)
 
             c1, c2 = st.columns(2)
             with c1:
-                card("Es fehlen noch", logic.format_eur(max(goal["target"] - total, 0)))
+                card("Es fehlen noch", logic.format_eur(max(goal["target"] - total, 0)),
+                     f"{logic.format_eur(total)} von {logic.format_eur(goal['target'])}", compact=True)
             with c2:
                 if months == 0:
-                    card("Restdauer", "🏆 Geschafft!", "Zeit für ein neues Ziel")
+                    card("Restdauer", "0 Monate", "Ziel erreicht", compact=True)
                 elif months is None:
-                    card("Restdauer", "∞", "Mit 0 € Sparrate erreichst du das Ziel nie")
+                    card("Restdauer", "∞", "ohne Sparrate", compact=True)
                 else:
                     years, rest = divmod(months, 12)
-                    sub = f"≈ {years} J. {rest} Mon. · Ziel im {logic.target_month(months)}" if years \
-                        else f"Ziel im {logic.target_month(months)}"
-                    card("Restdauer", f"{months} Monate", sub)
+                    sub = f"≈ {years} J. {rest} Mon." if years else "weniger als ein Jahr"
+                    card("Restdauer", f"{months} Monate", sub, compact=True)
+
+            # --- Was wäre, wenn? Sparrate ausprobieren, ohne etwas zu speichern ---
+            if months != 0:
+                st.markdown("#### 🎚️ Was wäre, wenn …")
+                current_rate = float(goal["monthly_rate"])
+                # Obergrenze: das Doppelte der Rate, mindestens aber 500 €, auf 50 € gerundet
+                slider_max = float(math.ceil(max(current_rate * 2, 500) / 50) * 50)
+                # Die Rate steckt im key: Wird das Ziel neu gespeichert, startet der Regler frisch.
+                new_rate = st.slider("Monatliche Sparrate", min_value=0.0, max_value=slider_max,
+                                     value=current_rate, step=10.0, format="%.0f €",
+                                     key=f"whatif_{current_rate}")
+                new_months = logic.months_to_goal(total, goal["target"], new_rate)
+                saved_months = logic.months_saved(total, goal["target"], current_rate, new_rate)
+
+                if new_months is None:
+                    tone, text = "warning", "Mit 0 € pro Monat kommst du nicht ans Ziel."
+                else:
+                    when = f"im <b>{logic.target_month(new_months)}</b> am Ziel"
+                    if saved_months is None:  # bisher 0 € Sparrate
+                        tone, text = "success", f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}."
+                    elif saved_months > 0:
+                        word = "Monat" if saved_months == 1 else "Monate"
+                        tone, text = "success", (f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, "
+                                                 f"<b>{saved_months} {word} früher</b>. 🚀")
+                    elif saved_months < 0:
+                        word = "Monat" if saved_months == -1 else "Monate"
+                        tone, text = "warning", (f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, "
+                                                 f"{-saved_months} {word} später.")
+                    else:
+                        tone, text = "muted", f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, wie bisher."
+                st.markdown(f'<div class="whatif" style="--tone: var(--color-{tone})">{text}</div>',
+                            unsafe_allow_html=True)
+
+                if new_rate != current_rate and st.button(f"✅ {logic.format_eur(new_rate)} als Sparrate übernehmen"):
+                    db.save_goal(goal["name"], goal["target"], new_rate)
+                    st.session_state["flash"] = f"Neue Sparrate: {logic.format_eur(new_rate)} pro Monat"
+                    st.rerun()
 
 
 # ---------------------------------------------------------------------------

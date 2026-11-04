@@ -133,6 +133,34 @@ def goal_progress(current, target):
     return max(0.0, min(current / target, 1.0))
 
 
+# Zwischenziele auf dem Weg zum Sparziel (Anteil am Zielbetrag)
+MILESTONES = (0.25, 0.5, 0.75)
+
+
+def goal_milestones(current, target):
+    """Die Meilensteine mit Betrag und ob sie schon erreicht sind.
+
+    Beispiel bei Ziel 12.000 €: 25 % = 3.000 €, 50 % = 6.000 €, 75 % = 9.000 €.
+    """
+    return [
+        {"percent": share, "amount": target * share, "reached": current >= target * share}
+        for share in MILESTONES
+    ]
+
+
+def months_saved(current, target, old_rate, new_rate):
+    """Wie viele Monate man mit new_rate früher am Ziel ist als mit old_rate.
+
+    Negativ heißt: man braucht länger. None, wenn eine der beiden Raten nie ans Ziel
+    führt (Sparrate 0), denn dann gibt es keine sinnvolle Differenz.
+    """
+    old_months = months_to_goal(current, target, old_rate)
+    new_months = months_to_goal(current, target, new_rate)
+    if old_months is None or new_months is None:
+        return None
+    return old_months - new_months
+
+
 def target_month(months, today=None):
     """Monat und Jahr, in dem das Ziel erreicht wird, z. B. 'März 2028'."""
     today = today or date.today()
