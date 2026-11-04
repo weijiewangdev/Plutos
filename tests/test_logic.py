@@ -91,10 +91,42 @@ def test_get_level_negative_net_worth():
     assert level["progress"] == 0.0
 
 
+def test_get_level_names_next_level():
+    level = logic.get_level(4500)
+    assert level["threshold"] == 1000
+    assert (level["next_name"], level["next_emoji"]) == ("Budget-Boss", "💼")
+    assert logic.get_level(1_000_000)["next_name"] is None
+
+
+def unlocked_keys(assets, debts, goal):
+    return {b["key"] for b in logic.get_badges(assets, debts, goal) if b["unlocked"]}
+
+
 def test_badges_use_net_worth():
     goal = {"name": "Ziel", "target": 8000.0, "monthly_rate": 100.0}
-    unlocked = {title for _, title, _, ok in logic.get_badges(ASSETS, [], goal) if ok}
-    assert "Halbzeit" in unlocked            # 5000 / 8000 = 62,5 %
+    assert "halfway" in unlocked_keys(ASSETS, [], goal)           # 5000 / 8000 = 62,5 %
     big_debt = [{"name": "Kredit", "category": "Kredit", "amount": 2000.0}]
-    unlocked = {title for _, title, _, ok in logic.get_badges(ASSETS, big_debt, goal) if ok}
-    assert "Halbzeit" not in unlocked        # 3000 / 8000 = 37,5 %
+    assert "halfway" not in unlocked_keys(ASSETS, big_debt, goal)  # 3000 / 8000 = 37,5 %
+
+
+def test_every_badge_has_text_and_hint():
+    badges = logic.get_badges([], [], None)
+    assert len({b["key"] for b in badges}) == len(badges)  # Keys eindeutig
+    for b in badges:
+        assert b["title"] and b["desc"] and b["hint"] and b["unlocked"] is False
+
+
+def test_find_new_achievements():
+    seen = {"level": 2, "badges": {"first_step"}}
+    assert logic.find_new_achievements(2, ["first_step"], seen) == {"level": None, "badges": []}
+    assert logic.find_new_achievements(3, ["first_step", "goal_set"], seen) == {"level": 3, "badges": ["goal_set"]}
+
+
+def test_find_new_achievements_first_start_celebrates_nothing():
+    assert logic.find_new_achievements(5, ["first_step", "halfway"], None) == {"level": None, "badges": []}
+
+
+def test_level_drop_and_rise_is_not_celebrated_twice():
+    seen = {"level": 3, "badges": set()}   # Rekord war Level 3
+    assert logic.find_new_achievements(2, [], seen)["level"] is None  # durch Schulden gefallen
+    assert logic.find_new_achievements(3, [], seen)["level"] is None  # wieder auf 3: kein neuer Rekord

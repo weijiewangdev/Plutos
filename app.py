@@ -99,13 +99,38 @@ previous_snapshot = db.get_last_snapshot_before(today)
 # Meldung aus dem vorherigen Durchlauf anzeigen (siehe "flash" weiter unten)
 if "flash" in st.session_state:
     st.toast(st.session_state.pop("flash"))
-if st.session_state.pop("celebrate", False):
+
+# ---------------------------------------------------------------------------
+# Neue Erfolge erkennen und feiern
+# In der Datenbank steht, welches Level und welche Abzeichen schon gefeiert wurden.
+# Was neu dazukommt, wird genau einmal gefeiert und dann gespeichert.
+# ---------------------------------------------------------------------------
+unlocked_keys = [b["key"] for b in badges if b["unlocked"]]
+stored = db.get_setting("achievements_seen")
+seen = {"level": stored["level"], "badges": set(stored["badges"])} if stored else None
+new_achievements = logic.find_new_achievements(level["number"], unlocked_keys, seen)
+
+if seen is None or new_achievements["level"] or new_achievements["badges"]:
+    db.set_setting("achievements_seen", {
+        "level": max(level["number"], seen["level"] if seen else 0),
+        "badges": sorted(set(unlocked_keys) | (seen["badges"] if seen else set())),
+    })
+
+celebration_lines = []
+if new_achievements["level"]:
+    celebration_lines.append(f"Level {level['number']} erreicht: {level['emoji']} {level['name']}!")
+for badge in badges:
+    if badge["key"] in new_achievements["badges"]:
+        celebration_lines.append(f"Neues Abzeichen: {badge['emoji']} {badge['title']}")
+if celebration_lines:
     st.balloons()
+    for line in celebration_lines:
+        st.toast(f"🎉 {line}")
 
 # ---------------------------------------------------------------------------
 # Kopfzeile: Name der App, Level und Abzeichen
 # ---------------------------------------------------------------------------
-unlocked = sum(1 for badge in badges if badge[3])
+unlocked = len(unlocked_keys)
 st.markdown(
     f'<div class="topbar"><span class="brand">🚀 LevelUp Finanzen</span>'
     f'<span class="chips"><span class="chip">{level["emoji"]} Level {level["number"]} · {level["name"]}</span>'
@@ -121,6 +146,15 @@ tab_home, tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
 # Tab: Übersicht (Startseite als Dashboard)
 # ---------------------------------------------------------------------------
 with tab_home:
+    # Feier-Banner, nur in dem Durchlauf, in dem etwas Neues erreicht wurde
+    if celebration_lines:
+        st.markdown(
+            '<div class="celebrate-banner"><span class="celebrate-icon">🎉</span><div>'
+            + "".join(f"<div>{line}</div>" for line in celebration_lines)
+            + "</div></div>",
+            unsafe_allow_html=True,
+        )
+
     # Große Kennzahl oben
     breakdown = (f"{logic.format_eur(assets_total)} Vermögen − {logic.format_eur(debts_total)} Schulden"
                  if debts else "keine Schulden erfasst")
@@ -161,8 +195,7 @@ with tab_home:
     if level["next_threshold"] is None:
         level_info = f"{level['name']} · höchstes Level erreicht"
     else:
-        level_info = (f"{level['name']} · noch {logic.format_eur(level['next_threshold'] - total)} "
-                      f"bis Level {level['number'] + 1}")
+        level_info = f"{level['name']} · nächstes: {level['next_emoji']} {level['next_name']}"
 
     cards = [
         stat_card_html("💰", "Vermögen", logic.format_eur(assets_total), asset_info, "success"),
@@ -175,6 +208,53 @@ with tab_home:
     ]
     # Ein CSS-Raster ordnet die Karten je nach Bildschirmbreite in 4, 2 oder 1 Spalte an.
     st.markdown(f'<div class="stat-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+    # --- XP-Leiste bis zum nächsten Level ---------------------------------------
+    st.markdown("#### ⭐ Dein Level")
+    if level["next_threshold"] is None:
+        xp_next = "Höchstes Level erreicht 🚀"
+        xp_scale = f"<span>{logic.format_eur(total)}</span>"
+    else:
+        xp_next = (f"noch <b>{logic.format_eur(level['next_threshold'] - total)}</b> bis Level "
+                   f"{level['number'] + 1} {level['next_emoji']} {level['next_name']}")
+        xp_scale = (f"<span>{logic.format_eur(level['threshold'])}</span>"
+                    f"<span>{logic.format_eur(level['next_threshold'])}</span>")
+
+    # Alle Level als Stufen: erreicht, aktuell, noch offen
+    steps = []
+    for number, (threshold, name, emoji) in enumerate(logic.LEVELS, start=1):
+        state = "reached" if number < level["number"] else "current" if number == level["number"] else "open"
+        short = f"{threshold // 1000}k €" if threshold >= 1000 else "0 €"
+        steps.append(f'<div class="step {state}" title="{name} ab {logic.format_eur(threshold)}">'
+                     f'<span class="step-icon">{emoji}</span><span class="step-label">Lv {number}</span>'
+                     f'<span class="step-min">{short}</span></div>')
+
+    st.markdown(
+        f'<div class="xp-panel">'
+        f'<div class="xp-head"><span class="xp-level">{level["emoji"]} Level {level["number"]} · {level["name"]}</span>'
+        f'<span class="xp-next">{xp_next}</span></div>'
+        f'<div class="xp-bar"><div style="width:{level["progress"] * 100:.1f}%"></div></div>'
+        f'<div class="xp-scale">{xp_scale}</div>'
+        f'<div class="level-road">{"".join(steps)}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    # --- Abzeichen-Galerie ---------------------------------------------------------
+    st.markdown(f"#### 🏅 Abzeichen ({unlocked} / {len(badges)})")
+    tiles = []
+    for badge in badges:
+        is_new = badge["key"] in new_achievements["badges"]
+        if badge["unlocked"]:
+            classes = "badge unlocked" + (" new" if is_new else "")
+            text = badge["desc"]
+            extra = '<span class="badge-new">NEU</span>' if is_new else ""
+        else:
+            classes = "badge locked"
+            text = f"So geht’s: {badge['hint']}"
+            extra = '<span class="badge-lock">🔒</span>'
+        tiles.append(f'<div class="{classes}">{extra}<div class="icon">{badge["emoji"]}</div>'
+                     f'<div class="title">{badge["title"]}</div><div class="desc">{text}</div></div>')
+    st.markdown(f'<div class="badge-grid">{"".join(tiles)}</div>', unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
 # Tab 1: Vermögen erfassen und anzeigen
@@ -352,9 +432,7 @@ with tab_goal:
             else:
                 db.save_goal(goal_name.strip(), target, monthly_rate)
                 st.session_state["flash"] = "🎯 Sparziel gespeichert!"
-                if total >= target:
-                    st.session_state["celebrate"] = True
-                st.rerun()
+                st.rerun()  # ist das Ziel schon erreicht, feiert das Abzeichen „Ziel erreicht“
 
         st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen (Vermögen minus Schulden).")
 
@@ -385,16 +463,6 @@ with tab_goal:
                         else f"Ziel im {logic.target_month(months)}"
                     card("Restdauer", f"{months} Monate", sub)
 
-    st.subheader("🏅 Abzeichen")
-    badge_columns = st.columns(6)
-    for column, (icon, title, desc, is_unlocked) in zip(badge_columns, badges):
-        with column:
-            state = "unlocked" if is_unlocked else "locked"
-            st.markdown(
-                f'<div class="badge {state}"><div class="icon">{icon}</div>'
-                f'<div class="title">{title}</div><div class="desc">{desc}</div></div>',
-                unsafe_allow_html=True,
-            )
 
 # ---------------------------------------------------------------------------
 # Tab 4: KI-Assistent

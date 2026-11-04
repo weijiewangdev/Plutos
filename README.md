@@ -27,6 +27,19 @@ Der erste Tab **🏠 Übersicht** zeigt auf einen Blick:
 - Die Karten stehen auf dem Desktop zu viert nebeneinander, auf dem Tablet zu zweit und
   auf dem Handy untereinander (CSS-Raster mit festen Stufen in `styles/app.css`)
 
+Darunter folgt die Gamification:
+
+- **XP-Leiste** zum nächsten Level mit „noch X € bis Level Y“ und allen sieben Level als
+  Stufen (erreicht, aktuell hervorgehoben, noch offen in Grau)
+- **Abzeichen-Galerie:** freigeschaltete Abzeichen farbig mit Leuchten, gesperrte grau
+  mit 🔒 und einem Hinweis, wie man sie bekommt
+- **Feier** beim Erreichen eines neuen Levels oder Abzeichens: Ballons, Hinweis-Meldungen,
+  ein Banner auf der Übersicht und eine „NEU“-Marke mit kurzer Animation am Abzeichen.
+  Gefeiert wird jeder Erfolg genau einmal: Was schon gefeiert wurde, steht in der Tabelle
+  `settings`. Fällt das Level durch neue Schulden und steigt dann wieder, gibt es keine zweite
+  Feier, erst ein neuer Rekord zählt. Wer im Betriebssystem „Bewegung reduzieren“ eingestellt
+  hat, sieht die CSS-Animationen nicht
+
 Für die Veränderung speichert die App einmal pro Tag den Stand des Nettovermögens
 (Tabelle `net_worth_history`). Am ersten Tag gibt es noch keinen Vergleichswert.
 Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
@@ -213,11 +226,12 @@ Claude formuliert die Antwort mit genau diesen Zahlen
 
 ## Datenbank
 
-Vier Tabellen in `finanzen.db`:
+Fünf Tabellen in `finanzen.db`:
 
 - `assets`: `id`, `name`, `category`, `value`, `created_at`
 - `debts`: `id`, `name`, `category`, `amount` (positiv gespeichert), `created_at`
 - `net_worth_history`: `day` (ein Eintrag pro Tag), `value`
+- `settings`: `key`, `value` (JSON), z. B. welche Erfolge schon gefeiert wurden
 - `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`
 
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt

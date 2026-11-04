@@ -145,17 +145,130 @@
 .asset-row .cat   { color: var(--color-muted); font-size: var(--font-size-sm); }
 .asset-row .val   { margin-left: auto; font-weight: var(--font-weight-bold); }
 
-/* --- Abzeichen -------------------------------------------------------------- */
+/* --- XP-Leiste und Level-Stufen --------------------------------------------- */
+.xp-panel {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4) var(--space-5);
+    box-shadow: var(--shadow-card);
+    margin-bottom: var(--space-4);
+}
+.xp-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+}
+.xp-level { font-weight: var(--font-weight-bold); }
+.xp-next  { color: var(--color-muted); font-size: var(--font-size-sm); }
+.xp-next b { color: var(--color-text); }
+.xp-bar {
+    background: var(--color-border);
+    border-radius: var(--radius-pill);
+    height: 18px;
+    overflow: hidden;
+    margin-top: var(--space-3);
+}
+.xp-bar > div {
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--gradient-progress);
+    transform-origin: left;
+    animation: xp-grow 0.9s ease-out;   /* Leiste füllt sich beim Laden von links */
+}
+.xp-scale {
+    display: flex;
+    justify-content: space-between;
+    color: var(--color-muted);
+    font-size: var(--font-size-xs);
+    margin-top: var(--space-1);
+}
+.level-road {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: var(--space-1);
+    margin-top: var(--space-4);
+}
+.step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--space-2) 0;
+    border-radius: var(--radius-sm);
+    text-align: center;
+}
+.step-icon  { font-size: 1.3rem; }
+.step-label { font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
+.step-min   { font-size: var(--font-size-xs); color: var(--color-muted); }
+.step.open  { opacity: 0.55; filter: grayscale(1); }
+.step.current {
+    background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+    outline: 1px solid var(--color-primary);
+}
+
+/* --- Abzeichen-Galerie ------------------------------------------------------ */
+.badge-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));   /* Kacheln füllen die ganze Breite */
+    gap: var(--space-3);
+}
 .badge {
+    position: relative;   /* für Schloss und NEU-Marke in der Ecke */
     text-align: center;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-lg);
-    padding: var(--space-3) var(--space-2);
-    height: 100%;
+    padding: var(--space-4) var(--space-3);
 }
-.badge .icon  { font-size: 2rem; }
+.badge .icon  { font-size: 2.2rem; }
 .badge .title { font-weight: var(--font-weight-semibold); margin-top: var(--space-1); }
-.badge .desc  { color: var(--color-muted); font-size: var(--font-size-xs); }
-.badge.locked { opacity: 0.35; filter: grayscale(1); }
-.badge.unlocked { border-color: var(--color-primary); box-shadow: var(--shadow-glow); }
+.badge .desc  { color: var(--color-muted); font-size: var(--font-size-xs); margin-top: var(--space-1); }
+.badge.unlocked {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-glow);
+    background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
+}
+/* Gesperrt: nur Icon und Titel grau, der Hinweis bleibt gut lesbar */
+.badge.locked { border-style: dashed; }
+.badge.locked .icon  { filter: grayscale(1); opacity: 0.35; }
+.badge.locked .title { color: var(--color-muted); }
+.badge-lock { position: absolute; top: var(--space-2); right: var(--space-2); font-size: 0.9rem; }
+.badge-new {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    background: var(--color-accent);
+    color: white;
+    border-radius: var(--radius-pill);
+    padding: 0 var(--space-2);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-bold);
+}
+.badge.new { animation: badge-pop 0.7s ease-out; }
+
+/* --- Feier-Banner ----------------------------------------------------------- */
+.celebrate-banner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    background: color-mix(in srgb, var(--color-success) 18%, var(--color-surface));
+    border: 1px solid var(--color-success);
+    border-radius: var(--radius-lg);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+    font-weight: var(--font-weight-semibold);
+    animation: banner-in 0.5s ease-out;
+}
+.celebrate-icon { font-size: 2rem; animation: wiggle 0.8s ease-in-out 2; }
+
+/* --- Animationen ------------------------------------------------------------ */
+@keyframes xp-grow   { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes badge-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes banner-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes wiggle    { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-15deg); } 75% { transform: rotate(15deg); } }
+
+/* Wer im Betriebssystem "Bewegung reduzieren" eingestellt hat, bekommt keine Animationen */
+@media (prefers-reduced-motion: reduce) {
+    .xp-bar > div, .badge.new, .celebrate-banner, .celebrate-icon { animation: none; }
+}

@@ -3,6 +3,7 @@
 Die App selbst (app.py) schreibt nie direkt SQL, sondern ruft nur diese Funktionen auf.
 """
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import date
@@ -61,6 +62,16 @@ def init_db(db_path=DB_PATH):
             CREATE TABLE IF NOT EXISTS net_worth_history (
                 day   TEXT PRIMARY KEY,  -- Datum als 'JJJJ-MM-TT'
                 value REAL NOT NULL
+            )
+            """
+        )
+        # Kleine Einstellungen als Schlüssel/Wert-Paare (Wert als JSON-Text),
+        # z. B. welche Erfolge schon gefeiert wurden.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
             )
             """
         )
@@ -148,6 +159,25 @@ def get_last_snapshot_before(day, db_path=DB_PATH):
     if row is None:
         return None
     return {"day": date.fromisoformat(row["day"]), "value": row["value"]}
+
+
+def get_setting(key, default=None, db_path=DB_PATH):
+    """Liest eine Einstellung. Der Wert wird aus JSON zurückverwandelt (Zahl, Liste, dict ...)."""
+    with _connect(db_path) as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return json.loads(row["value"]) if row else default
+
+
+def set_setting(key, value, db_path=DB_PATH):
+    """Speichert eine Einstellung als JSON-Text."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO settings (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (key, json.dumps(value)),
+        )
 
 
 def save_goal(name, target, monthly_rate, db_path=DB_PATH):

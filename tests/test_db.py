@@ -57,6 +57,14 @@ def test_snapshots(db_path):
     assert db.get_last_snapshot_before(date(2026, 11, 2), db_path) == {"day": date(2026, 11, 1), "value": 3000.0}
 
 
+def test_settings_roundtrip(db_path):
+    assert db.get_setting("achievements_seen", db_path=db_path) is None
+    assert db.get_setting("fehlt", default=0, db_path=db_path) == 0
+    db.set_setting("achievements_seen", {"level": 2, "badges": ["first_step"]}, db_path)
+    db.set_setting("achievements_seen", {"level": 3, "badges": ["first_step", "goal_set"]}, db_path)
+    assert db.get_setting("achievements_seen", db_path=db_path) == {"level": 3, "badges": ["first_step", "goal_set"]}
+
+
 def test_init_db_adds_debts_table_to_existing_database(tmp_path):
     """Eine Datenbank aus Etappe 1 (ohne Schulden-Tabelle) bekommt die Tabelle beim Start dazu."""
     path = tmp_path / "alt.db"

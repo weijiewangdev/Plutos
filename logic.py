@@ -163,22 +163,58 @@ def get_level(value):
         "number": index + 1,
         "name": name,
         "emoji": emoji,
+        "threshold": threshold,
         "next_threshold": next_threshold,
+        "next_name": None if is_max else LEVELS[index + 1][1],
+        "next_emoji": None if is_max else LEVELS[index + 1][2],
         "progress": progress,
     }
 
 
 def get_badges(assets, debts, goal):
-    """Abzeichen, die man freischalten kann. Gibt (emoji, titel, beschreibung, freigeschaltet) zurück."""
+    """Abzeichen, die man freischalten kann.
+
+    Jedes Abzeichen ist ein dict mit:
+    key (feste Kennung), emoji, title, desc (was man geschafft hat),
+    hint (wie man es bekommt) und unlocked (True/False).
+    """
     categories = set(totals_by_category(assets))
     progress = goal_progress(net_worth(assets, debts), goal["target"]) if goal else 0.0
 
+    def badge(key, emoji, title, desc, hint, unlocked):
+        return {"key": key, "emoji": emoji, "title": title, "desc": desc, "hint": hint,
+                "unlocked": bool(unlocked)}
+
     return [
-        ("🌱", "Erster Schritt", "Ersten Vermögenswert erfasst", len(assets) >= 1),
-        ("🧩", "Diversifiziert", "Vermögen in 3+ Kategorien", len(categories) >= 3),
-        ("💎", "Sammler", "Sammelkarten, Sneaker oder Collectibles",
-         bool(categories & {"Sammelkarten", "Sneaker", "Collectibles"})),
-        ("🎯", "Ziel gesetzt", "Ein Sparziel festgelegt", goal is not None),
-        ("⚡", "Halbzeit", "50 % des Sparziels erreicht", progress >= 0.5),
-        ("🏆", "Ziel erreicht", "Sparziel geschafft", goal is not None and progress >= 1.0),
+        badge("first_step", "🌱", "Erster Schritt", "Ersten Vermögenswert erfasst",
+              "Erfasse deinen ersten Vermögenswert.", len(assets) >= 1),
+        badge("diversified", "🧩", "Diversifiziert", "Vermögen in 3+ Kategorien",
+              "Verteile dein Vermögen auf mindestens 3 Kategorien.", len(categories) >= 3),
+        badge("collector", "💎", "Sammler", "Sammelkarten, Sneaker oder Collectibles",
+              "Erfasse Sammelkarten, Sneaker oder Collectibles.",
+              categories & {"Sammelkarten", "Sneaker", "Collectibles"}),
+        badge("goal_set", "🎯", "Ziel gesetzt", "Ein Sparziel festgelegt",
+              "Lege im Tab „Sparziel“ ein Ziel fest.", goal is not None),
+        badge("halfway", "⚡", "Halbzeit", "50 % des Sparziels erreicht",
+              "Erreiche die Hälfte deines Sparziels.", progress >= 0.5),
+        badge("goal_reached", "🏆", "Ziel erreicht", "Sparziel geschafft",
+              "Erreiche dein Sparziel.", goal is not None and progress >= 1.0),
     ]
+
+
+def find_new_achievements(level_number, unlocked_keys, seen):
+    """Vergleicht den aktuellen Stand mit dem, was der Nutzer schon gefeiert hat.
+
+    seen ist {"level": höchstes gefeiertes Level, "badges": Menge gefeierter Abzeichen}
+    oder None, wenn die App das noch nie gespeichert hat. In dem Fall wird nichts gefeiert,
+    sonst gäbe es beim ersten Start nach einem Update für alles Alte eine Feier.
+
+    Gibt {"level": neues Level oder None, "badges": Liste neuer Abzeichen-Keys} zurück.
+    Gefeiert wird nur ein neuer Rekord: Fällt das Level durch Schulden und steigt wieder,
+    gibt es keine zweite Feier.
+    """
+    if seen is None:
+        return {"level": None, "badges": []}
+    new_level = level_number if level_number > seen["level"] else None
+    new_badges = [key for key in unlocked_keys if key not in seen["badges"]]
+    return {"level": new_level, "badges": new_badges}
