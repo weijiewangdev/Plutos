@@ -653,6 +653,9 @@ with tab_assets:
                 add_asset_dialog()
         else:
             labels = list(by_category)
+            # Prozent nur auf Stücken ab 4 %: Bei kleineren passt die Zahl nicht hinein,
+            # und außen daneben drängen sich die Beschriftungen (vor allem auf dem Handy).
+            shares = [by_category[c] / assets_total if assets_total else 0 for c in labels]
             fig = go.Figure(
                 go.Pie(
                     labels=[f"{logic.CATEGORIES[c]} {c}" for c in labels],
@@ -660,7 +663,9 @@ with tab_assets:
                     hole=0.6,  # macht aus dem Kuchen einen Donut
                     marker=dict(colors=[theme.CATEGORY_COLORS[c] for c in labels],
                                 line=dict(color=palette["bg"], width=3)),
-                    texttemplate="%{percent:.0%}",  # Prozent ohne Nachkommastellen
+                    text=[f"{s:.0%}" if s >= 0.04 else "" for s in shares],
+                    textinfo="text",
+                    textposition="inside",
                     hovertemplate="%{label}<br>%{value:,.2f} €<extra></extra>",
                     sort=True,
                 )
@@ -669,8 +674,11 @@ with tab_assets:
                 paper_bgcolor="rgba(0,0,0,0)",
                 font=dict(color=palette["text"], family=theme.FONT_FAMILY),
                 margin=dict(t=10, b=10, l=10, r=10),
-                height=340,
-                legend=dict(orientation="v", x=1, y=0.5),
+                height=300,
+                # Keine Legende: Die Kategorie-Kacheln direkt darunter zeigen jede Kategorie
+                # mit Farbe, Icon und Anteil. Eine Legende daneben wäre doppelt und
+                # würde auf dem Handy den Ring schrumpfen lassen oder abgeschnitten.
+                showlegend=False,
                 annotations=[dict(text=f"<b>{logic.format_eur(assets_total)}</b>",
                                   showarrow=False, font=dict(size=18))],
                 separators=",.",  # deutsches Zahlenformat im Tooltip

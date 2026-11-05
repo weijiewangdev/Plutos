@@ -241,6 +241,20 @@ in der hellen Variante deutlich sanfter.
 Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.css` per
 `var(--…)` benutzen, nie feste Farben ins CSS oder in `app.py` schreiben.
 
+**Handy-Ansicht** (geprüft bei 390 px Breite, Regeln im Block `@media (max-width: 640px)`
+am Ende von `app.css`; ab dieser Breite stapelt Streamlit die Spalten untereinander):
+
+- **Tabs** brechen auf zwei Zeilen um, statt seitlich zu scrollen. Sonst wäre der Assistent
+  hinter dem Rand versteckt. Den aktiven Reiter markiert eine eigene Unterstreichung, weil
+  Streamlits bewegliche Linie bei zwei Zeilen an der falschen Stelle läge.
+- **Überschriften** sind kleiner, damit sie nicht über drei Zeilen laufen.
+- **Listeneinträge:** Der Betrag steht unter dem Namen, sodass der Name die ganze Breite
+  bekommt (vorher war für „ETF-Sparplan“ nur Platz für „ETF-“).
+- **Kennzahl-Karten** bekommen Abstand, wenn sie untereinander stehen.
+- **Beispielfragen** im Chat dürfen umbrechen statt mit „…“ zu enden.
+- **Donut-Diagramm** ohne Legende: Die Kategorie-Kacheln darunter zeigen dieselbe Information.
+  So bleibt der Ring auf jeder Breite groß, und Prozentzahlen stehen nur auf Stücken ab 4 %.
+
 ## Projektaufbau
 
 | Datei | Aufgabe |

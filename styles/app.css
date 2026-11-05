@@ -509,6 +509,44 @@
 @keyframes wiggle    { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-15deg); } 75% { transform: rotate(15deg); } }
 
 /* Wer im Betriebssystem "Bewegung reduzieren" eingestellt hat, bekommt keine Animationen */
+/* --- Handy (bis 640 px; ab da stapelt Streamlit die Spalten untereinander) --- */
+@media (max-width: 640px) {
+    /* Streamlit lässt oben Platz für seine Kopfzeile; auf dem Handy reicht weniger */
+    [data-testid="stMainBlockContainer"] { padding-top: 4rem; }
+
+    /* Überschriften kleiner, damit "Neuen Vermögenswert hinzufügen" nicht drei Zeilen braucht */
+    [data-testid="stMain"] h3 { font-size: var(--font-size-lg); }
+
+    /* Tabs: Die fünf Reiter passen nicht in 358 px. Statt seitlich zu scrollen
+       (der Assistent wäre dann unsichtbar), brechen sie auf zwei Zeilen um.
+       Den beweglichen Unterstrich von Streamlit blenden wir dafür aus und
+       markieren den aktiven Reiter selbst. */
+    [data-testid="stTabs"] [role="tablist"] { flex-wrap: wrap; row-gap: var(--space-2); }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"],
+    [data-testid="stTabs"] button[aria-label^="Scroll tabs"] { display: none; }
+    [data-testid="stTabs"] [role="tab"] { padding-bottom: var(--space-1); }
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+        box-shadow: inset 0 -2px 0 var(--color-primary);
+    }
+
+    /* Gestapelte Kennzahl-Karten brauchen Abstand zueinander */
+    .card { height: auto; margin-bottom: var(--space-4); }
+
+    /* Listeneintrag: Betrag unter den Namen, damit der Name die ganze Breite bekommt */
+    .entry-card {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        column-gap: var(--space-2);
+        row-gap: 2px;
+    }
+    .entry-card .cat-icon { grid-row: span 2; }
+    .entry-amount { display: flex; align-items: baseline; gap: var(--space-2); text-align: left; }
+
+    /* Beispielfragen im Chat dürfen umbrechen statt mit "…" zu enden */
+    .st-key-example_pills button { height: auto; }
+    .st-key-example_pills button p { white-space: normal; text-align: left; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .xp-bar > div, .ring-fill, .ob-icon, .typing span, .badge.new, .celebrate-banner, .celebrate-icon { animation: none; }
 }
