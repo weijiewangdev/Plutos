@@ -79,6 +79,11 @@ Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
   „🧮 So hat die App gerechnet“, welche Rechnung gelaufen ist
 - Antwortet auf Deutsch, freundlich und **ohne konkrete Anlageempfehlungen**
 - Der Chatverlauf bleibt erhalten, bis du die Seite neu lädst oder „Chat leeren“ klickst
+- **Aussehen:** Sprechblasen wie in einem Messenger: deine Fragen rechts in Lila, die
+  Antworten links mit einem eigenen, schlichten Avatar (ein Funkeln auf dem Farbverlauf der App,
+  als SVG gezeichnet). Beispielfragen stehen als anklickbare **Chips** direkt über dem
+  Eingabefeld. Während die Antwort kommt, zeigt eine Blase drei hüpfende Punkte. „So hat die
+  App gerechnet“ ist ein kleiner, kompakter Aufklapper am Ende der Antwort
 
 ## Funktionen (Etappe 3): Schulden
 
@@ -102,7 +107,7 @@ Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
 3. App neu starten
 
 `.env` steht in `.gitignore` und kommt nie ins Repo. Ohne Key funktioniert die App
-ganz normal, nur der Assistent zeigt dann eine Anleitung statt des Chats.
+ganz normal, nur der Assistent zeigt dann eine Anleitung, und Eingabefeld und Chips sind gesperrt.
 
 **Datenschutz:** Wenn du den Assistenten nutzt, werden deine erfassten Vermögenswerte
 und Schulden (jeweils Name, Kategorie, Betrag), dein Sparziel und deine Frage an die Claude API von Anthropic

@@ -331,6 +331,48 @@
 }
 .ob-note { text-align: center; color: var(--color-muted); font-size: var(--font-size-xs); margin: var(--space-3) 0; }
 
+/* --- Assistent: Avatar, Sprechblasen, Ladeanzeige ------------------------- */
+.bot-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius-pill);
+    background: var(--gradient-progress);
+}
+.bot-avatar svg { width: 1.3rem; height: 1.3rem; fill: white; }
+
+/* st.container(key="bubble_a_…") / ("bubble_u_…") bekommt die Klasse st-key-bubble_a_… bzw. st-key-bubble_u_… */
+[class*="st-key-bubble_a_"], [class*="st-key-bubble_u_"] {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    max-width: 85%;
+    gap: var(--space-2);
+}
+[class*="st-key-bubble_a_"] {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-top-left-radius: var(--space-1);    /* kleine Ecke zeigt zum Avatar */
+}
+[class*="st-key-bubble_u_"] {
+    background: var(--color-primary);
+    color: white;
+    border-top-right-radius: var(--space-1);
+}
+
+.typing { display: flex; align-items: center; gap: var(--space-1); min-height: 1.5rem; }
+.typing span:not(.typing-text) {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: var(--radius-pill);
+    background: var(--color-muted);
+    animation: typing-dot 1.2s ease-in-out infinite;
+}
+.typing span:nth-child(2) { animation-delay: 0.15s; }
+.typing span:nth-child(3) { animation-delay: 0.3s; }
+.typing-text { color: var(--color-muted); font-size: var(--font-size-sm); margin-left: var(--space-2); }
+
 /* --- XP-Leiste und Level-Stufen --------------------------------------------- */
 .xp-panel {
     background: var(--color-surface);
@@ -449,7 +491,8 @@
 .celebrate-icon { font-size: 2rem; animation: wiggle 0.8s ease-in-out 2; }
 
 /* --- Animationen ------------------------------------------------------------ */
-@keyframes ring-fill { from { stroke-dashoffset: var(--circ); } }
+@keyframes typing-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-5px); opacity: 1; } }
+@keyframes ring-fill{ from { stroke-dashoffset: var(--circ); } }
 @keyframes xp-grow  { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes badge-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @keyframes banner-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
@@ -457,5 +500,5 @@
 
 /* Wer im Betriebssystem "Bewegung reduzieren" eingestellt hat, bekommt keine Animationen */
 @media (prefers-reduced-motion: reduce) {
-    .xp-bar > div, .ring-fill, .ob-icon, .badge.new, .celebrate-banner, .celebrate-icon { animation: none; }
+    .xp-bar > div, .ring-fill, .ob-icon, .typing span, .badge.new, .celebrate-banner, .celebrate-icon { animation: none; }
 }

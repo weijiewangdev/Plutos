@@ -808,14 +808,51 @@ st.session_state.setdefault("chat_api_history", [])
 st.session_state.setdefault("chat_display", [])
 
 
-def show_chat_message(message):
-    with st.chat_message(message["role"], avatar="🧑" if message["role"] == "user" else "🤖"):
+# Eigenes, schlichtes Symbol für den Assistenten: ein Funkeln auf dem Farbverlauf der App.
+ASSISTANT_AVATAR = (
+    '<div class="bot-avatar" aria-hidden="true"><svg viewBox="0 0 32 32">'
+    '<path d="M16 5 L18.8 13.2 L27 16 L18.8 18.8 L16 27 L13.2 18.8 L5 16 L13.2 13.2 Z"/>'
+    '<circle cx="24.5" cy="7.5" r="2"/></svg></div>'
+)
+TYPING_HTML = ('<div class="typing" role="status"><span></span><span></span><span></span>'
+               '<span class="typing-text">Rechne und formuliere …</span></div>')
+
+
+def assistant_bubble(key):
+    """Zeile mit Avatar links und einer Sprechblase. Gibt die Blase zurück, damit man sie füllen kann.
+
+    Ein st.container mit key bekommt von Streamlit die CSS-Klasse st-key-<key>.
+    Darüber gestaltet styles/app.css die Blasen, ohne in Streamlits Innereien zu greifen.
+    """
+    # wrap=False: der Avatar bleibt auch auf dem Handy links neben der Blase
+    row = st.container(horizontal=True, gap="small", vertical_alignment="top", wrap=False)
+    with row:
+        st.markdown(ASSISTANT_AVATAR, unsafe_allow_html=True, width="content")
+        return st.container(key=f"bubble_a_{key}", width="content")
+
+
+def show_chat_message(message, key):
+    if message["role"] == "user":
+        # Eigene Fragen rechtsbündig in der Akzentfarbe, wie in Messenger-Apps
+        with st.container(horizontal=True, horizontal_alignment="right"):
+            with st.container(key=f"bubble_u_{key}", width="content"):
+                st.markdown(message["text"])
+        return
+    with assistant_bubble(key):
         st.markdown(message["text"])
         if message.get("tool_calls"):
-            with st.expander("🧮 So hat die App gerechnet"):
+            # "compact" ist eine kleine, unauffällige Variante des Aufklappers
+            with st.expander("So hat die App gerechnet", icon="🧮", type="compact"):
                 for name, tool_input, result in message["tool_calls"]:
                     st.markdown(f"**{TOOL_LABELS.get(name, name)}**")
                     st.json({"eingabe": tool_input, "ergebnis": result}, expanded=False)
+
+
+def pick_example():
+    """Ein Klick auf einen Chip merkt sich die Frage und setzt die Auswahl zurück,
+    damit man denselben Chip später noch einmal anklicken kann."""
+    st.session_state["pending_question"] = st.session_state["example_pills"]
+    st.session_state["example_pills"] = None
 
 
 with tab_chat:
@@ -834,39 +871,46 @@ with tab_chat:
             icon="🔑",
         )
 
-    chat_box = st.container(height=480, border=True)
+    # autoscroll: Neue Nachrichten unten werden automatisch ins Bild gescrollt.
+    chat_box = st.container(height=480, border=True, autoscroll=True)
     with chat_box:
-        if not st.session_state["chat_display"]:
-            st.markdown("👋 Hi! Frag mich zum Beispiel:")
-        for message in st.session_state["chat_display"]:
-            show_chat_message(message)
+        # Die Begrüßung steht immer oben, damit der Chat beim ersten Absenden nicht springt.
+        with assistant_bubble("hello"):
+            st.markdown("👋 Hi! Ich kenne die Zahlen aus deiner App und rechne mit denselben "
+                        "Funktionen wie sie. Frag mich etwas oder tipp unten auf eine Beispielfrage.")
+        for index, message in enumerate(st.session_state["chat_display"]):
+            show_chat_message(message, index)
 
-    # Beispielfragen als Buttons. Ein Klick wirkt wie eine getippte Frage.
-    question = None
-    example_columns = st.columns(len(EXAMPLE_QUESTIONS))
-    for column, example in zip(example_columns, EXAMPLE_QUESTIONS):
-        if column.button(example, disabled=key_missing, width="stretch"):
-            question = example
+    # Beispielfragen als Chips direkt über dem Eingabefeld. Ein Klick wirkt wie eine getippte Frage.
+    st.pills("💡 Probier zum Beispiel:", EXAMPLE_QUESTIONS, key="example_pills",
+             on_change=pick_example, disabled=key_missing)
 
     typed = st.chat_input("Stell deine Frage …", disabled=key_missing)
-    question = typed or question
+    question = typed or st.session_state.pop("pending_question", None)
 
     if question:
         user_message = {"role": "user", "text": question}
+        next_index = len(st.session_state["chat_display"])
         with chat_box:
-            show_chat_message(user_message)
-            with st.spinner("Denke nach …"):
-                try:
-                    answer = assistant.ask(question, st.session_state["chat_api_history"],
-                                           assets, debts, goal)
-                except Exception as error:  # alle Fehler landen als verständliche Meldung im Chat
-                    answer = None
-                    st.error(assistant.friendly_error(error))
+            show_chat_message(user_message, next_index)
+            # Platzhalter: drei hüpfende Punkte, solange die Antwort unterwegs ist.
+            # st.empty() lässt sich später durch die echte Antwort ersetzen.
+            waiting = st.empty()
+            with waiting.container():
+                with assistant_bubble("typing"):
+                    st.markdown(TYPING_HTML, unsafe_allow_html=True)
+            try:
+                answer = assistant.ask(question, st.session_state["chat_api_history"],
+                                       assets, debts, goal)
+            except Exception as error:  # alle Fehler landen als verständliche Meldung im Chat
+                answer = None
+                waiting.error(assistant.friendly_error(error))
         if answer:
             reply = {"role": "assistant", "text": answer.text, "tool_calls": answer.tool_calls}
             st.session_state["chat_display"] += [user_message, reply]
+            waiting.empty()
             with chat_box:
-                show_chat_message(reply)
+                show_chat_message(reply, next_index + 1)
 
     if st.session_state["chat_display"] and st.button("🧹 Chat leeren"):
         st.session_state["chat_api_history"] = []
