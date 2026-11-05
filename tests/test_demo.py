@@ -1,0 +1,55 @@
+"""Tests für den Demo-Modus: realistische Beispieldaten, getrennt von den echten Daten."""
+
+from datetime import date
+
+import db
+import demo
+import logic
+
+
+def test_demo_data_is_realistic(tmp_path):
+    path = tmp_path / "demo.db"
+    demo.build_demo_database(path, today=date(2026, 11, 5))
+    assets, debts, goal = db.get_assets(path), db.get_debts(path), db.get_goal(path)
+
+    assert len(logic.totals_by_category(assets)) >= 5          # verschiedene Kategorien
+    assert any(d["category"] == "Kredit" for d in debts)       # ein Kredit
+    assert goal is not None                                     # ein Sparziel
+    unlocked = [b for b in logic.get_badges(assets, debts, goal) if b["unlocked"]]
+    assert len(unlocked) >= 4                                   # mehrere Abzeichen
+    assert db.get_setting("onboarding_done", db_path=path) is True
+    # Gestern war es etwas weniger, damit das Dashboard eine Veränderung zeigt
+    assert db.get_last_snapshot_before(date(2026, 11, 5), path) is not None
+
+
+def test_demo_starts_fresh_every_time(tmp_path):
+    path = tmp_path / "demo.db"
+    demo.build_demo_database(path)
+    db.add_asset("Beim Vorführen angelegt", "Depot", 1, path)
+    demo.build_demo_database(path)
+    assert len(db.get_assets(path)) == len(demo.DEMO_ASSETS)
+
+
+def test_demo_never_touches_real_data(tmp_path):
+    real = tmp_path / "finanzen.db"
+    db.init_db(real)
+    db.add_asset("Mein echtes Konto", "Bankkonto", 123, real)
+
+    demo.build_demo_database(tmp_path / "demo.db")
+    assert [a["name"] for a in db.get_assets(real)] == ["Mein echtes Konto"]
+
+
+def test_database_object_is_bound_to_one_file(tmp_path):
+    first, second = db.Database(tmp_path / "a.db"), db.Database(tmp_path / "b.db")
+    first.init_db()
+    second.init_db()
+    first.add_asset("Nur in A", "Depot", 1)
+    asset_id = first.get_assets()[0]["id"]
+
+    second.delete_asset(asset_id)                  # gleiche id, aber andere Datei: A bleibt
+    assert second.get_assets() == []
+    assert [a["name"] for a in first.get_assets()] == ["Nur in A"]
+    # Eine weitergereichte Funktion (wie im Lösch-Dialog) bleibt an ihre Datei gebunden
+    delete = first.delete_asset
+    delete(asset_id)
+    assert first.get_assets() == []

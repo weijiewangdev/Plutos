@@ -15,6 +15,7 @@ import streamlit as st
 
 import assistant
 import db
+import demo
 import logic
 import theme
 
@@ -189,7 +190,7 @@ def save_new_asset(name, category, value):
     if not name.strip():
         st.error("Bitte gib einen Namen ein.")
         return False
-    db.add_asset(name.strip(), category, value)
+    data.add_asset(name.strip(), category, value)
     # Den Toast merken wir uns in session_state, weil er beim Neustart (st.rerun) sonst verloren ginge.
     st.session_state["flash"] = f"{logic.CATEGORIES[category]} {name.strip()} hinzugefügt! +XP"
     return True
@@ -200,7 +201,7 @@ def save_goal_from_form(name, target, monthly_rate):
     if not name.strip():
         st.error("Bitte gib deinem Ziel einen Namen.")
         return False
-    db.save_goal(name.strip(), target, monthly_rate)
+    data.save_goal(name.strip(), target, monthly_rate)
     st.session_state["flash"] = "🎯 Sparziel gespeichert!"
     return True
 
@@ -246,7 +247,7 @@ def edit_asset_dialog(asset):
         if not new_name.strip():
             st.error("Bitte gib einen Namen ein.")
         else:
-            db.update_asset(asset["id"], new_name.strip(), new_category, new_value)
+            data.update_asset(asset["id"], new_name.strip(), new_category, new_value)
             st.session_state["flash"] = f"{logic.CATEGORIES[new_category]} {new_name.strip()} gespeichert"
             st.rerun()
 
@@ -265,12 +266,53 @@ def confirm_delete_dialog(label, delete_function, entry_id):
 
 
 # ---------------------------------------------------------------------------
+# Seitenleiste: Demo-Modus
+# Im Demo-Modus arbeitet die App mit demo.db statt mit finanzen.data.
+# Die echten Daten werden dabei weder gelesen noch verändert.
+# ---------------------------------------------------------------------------
+def switch_demo_mode():
+    """Läuft beim Umlegen des Schalters, noch bevor das Skript neu startet."""
+    if st.session_state["demo_mode"]:
+        demo.build_demo_database()  # jedes Einschalten startet mit frischen Beispieldaten
+        st.session_state["flash"] = "🎬 Demo-Modus an: Beispieldaten geladen"
+    else:
+        st.session_state["flash"] = "Demo-Modus aus: wieder deine echten Daten"
+    # Der Chat bezog sich auf die anderen Daten, also leeren. Ein offenes Onboarding endet.
+    st.session_state["chat_api_history"] = []
+    st.session_state["chat_display"] = []
+    st.session_state.pop("onboarding_step", None)
+
+
+with st.sidebar:
+    st.markdown("### ⚙️ Einstellungen")
+    st.toggle("🎬 Demo-Modus", key="demo_mode", on_change=switch_demo_mode,
+              help="Lädt Beispieldaten zum Vorführen. Deine echten Daten bleiben unverändert.")
+    demo_mode = st.session_state["demo_mode"]
+    if demo_mode:
+        st.caption("Du siehst Beispieldaten. Deine echten Daten bleiben unberührt. "
+                   "Probier ruhig alles aus, auch Löschen.")
+        if st.button("↺ Demo zurücksetzen", width="stretch"):
+            demo.build_demo_database()
+            st.session_state["flash"] = "Beispieldaten zurückgesetzt"
+            st.rerun()
+    else:
+        st.caption("Zum Vorführen: lädt realistische Beispieldaten mit Kredit, Sparziel "
+                   "und freigeschalteten Abzeichen.")
+
+if demo_mode and not demo.DEMO_DB_PATH.exists():
+    demo.build_demo_database()
+# Ab hier spricht die App nur noch über `data` mit der Datenbank. Das Objekt ist fest an eine
+# Datei gebunden. Auch Dialoge, die Streamlit später einzeln neu ausführt, benutzen das Objekt
+# aus dem Durchlauf, in dem sie geöffnet wurden, und treffen deshalb immer die richtige Datei.
+data = db.Database(demo.DEMO_DB_PATH if demo_mode else db.DB_PATH)
+
+# ---------------------------------------------------------------------------
 # Daten laden
 # ---------------------------------------------------------------------------
-db.init_db()
-assets = db.get_assets()
-debts = db.get_debts()
-goal = db.get_goal()
+data.init_db()
+assets = data.get_assets()
+debts = data.get_debts()
+goal = data.get_goal()
 assets_total = logic.total_assets(assets)  # nur Vermögenswerte, für Diagramm und Anteile
 debts_total = logic.total_debts(debts)
 total = logic.net_worth(assets, debts)     # Vermögen minus Schulden, für alles andere
@@ -280,8 +322,8 @@ badges = logic.get_badges(assets, debts, goal)
 # Verlauf: heutigen Stand festhalten (ein Wert pro Tag) und den letzten Stand davor holen.
 today = date.today()
 if assets or debts:
-    db.save_snapshot(today, total)
-previous_snapshot = db.get_last_snapshot_before(today)
+    data.save_snapshot(today, total)
+previous_snapshot = data.get_last_snapshot_before(today)
 
 # Meldung aus dem vorherigen Durchlauf anzeigen (siehe "flash" weiter unten)
 if "flash" in st.session_state:
@@ -318,17 +360,17 @@ def go_to_step(number):
 
 def finish_onboarding():
     """Merkt sich in der Datenbank, dass das Onboarding erledigt ist, und öffnet das Dashboard."""
-    db.set_setting("onboarding_done", True)
+    data.set_setting("onboarding_done", True)
     # Ausgangsstand für die Feier setzen: Was im Onboarding freigeschaltet wurde
     # (z. B. "Erster Schritt"), wird gleich danach auf dem Dashboard gefeiert.
-    if db.get_setting("achievements_seen") is None:
-        db.set_setting("achievements_seen", {"level": 1, "badges": []})
+    if data.get_setting("achievements_seen") is None:
+        data.set_setting("achievements_seen", {"level": 1, "badges": []})
     st.session_state.pop("onboarding_step", None)
     st.rerun()
 
 
 if "onboarding_step" in st.session_state or logic.needs_onboarding(
-        assets, debts, goal, db.get_setting("onboarding_done", False)):
+        assets, debts, goal, data.get_setting("onboarding_done", False)):
     step = st.session_state.setdefault("onboarding_step", 1)
     with st.container(key="onboarding"):
         st.markdown(onboarding_steps_html(step), unsafe_allow_html=True)
@@ -386,12 +428,12 @@ if "onboarding_step" in st.session_state or logic.needs_onboarding(
 # Was neu dazukommt, wird genau einmal gefeiert und dann gespeichert.
 # ---------------------------------------------------------------------------
 unlocked_keys = [b["key"] for b in badges if b["unlocked"]]
-stored = db.get_setting("achievements_seen")
+stored = data.get_setting("achievements_seen")
 seen = {"level": stored["level"], "badges": set(stored["badges"])} if stored else None
 new_achievements = logic.find_new_achievements(level["number"], unlocked_keys, seen)
 
 if seen is None or new_achievements["level"] or new_achievements["badges"]:
-    db.set_setting("achievements_seen", {
+    data.set_setting("achievements_seen", {
         "level": max(level["number"], seen["level"] if seen else 0),
         "badges": sorted(set(unlocked_keys) | (seen["badges"] if seen else set())),
     })
@@ -414,7 +456,9 @@ unlocked = len(unlocked_keys)
 st.markdown(
     f'<div class="topbar"><span class="brand">🚀 LevelUp Finanzen</span>'
     f'<span class="chips"><span class="chip">{level["emoji"]} Level {level["number"]} · {level["name"]}</span>'
-    f'<span class="chip">🏅 {unlocked} / {len(badges)} Abzeichen</span></span></div>',
+    f'<span class="chip">🏅 {unlocked} / {len(badges)} Abzeichen</span>'
+    + ('<span class="chip demo">🎬 Demo-Daten</span>' if demo_mode else "")
+    + '</span></div>',
     unsafe_allow_html=True,
 )
 
@@ -634,7 +678,7 @@ with tab_assets:
             if st.button("✏️", key=f"edit_{asset['id']}", help="Bearbeiten"):
                 edit_asset_dialog(asset)
             if st.button("🗑️", key=f"del_{asset['id']}", help="Löschen"):
-                confirm_delete_dialog(asset["name"], db.delete_asset, asset["id"])
+                confirm_delete_dialog(asset["name"], data.delete_asset, asset["id"])
 
 # ---------------------------------------------------------------------------
 # Tab 2: Schulden erfassen und anzeigen
@@ -658,7 +702,7 @@ with tab_debts:
             if not debt_name.strip():
                 st.error("Bitte gib einen Namen ein.")
             else:
-                db.add_debt(debt_name.strip(), debt_category, debt_amount)
+                data.add_debt(debt_name.strip(), debt_category, debt_amount)
                 st.session_state["flash"] = f"{logic.DEBT_CATEGORIES[debt_category]} {debt_name.strip()} erfasst"
                 st.rerun()
 
@@ -688,7 +732,7 @@ with tab_debts:
                     unsafe_allow_html=True, width="stretch",
                 )
                 if st.button("🗑️", key=f"del_debt_{debt['id']}", help="Löschen"):
-                    confirm_delete_dialog(debt["name"], db.delete_debt, debt["id"])
+                    confirm_delete_dialog(debt["name"], data.delete_debt, debt["id"])
 
 # ---------------------------------------------------------------------------
 # Tab 3: Sparziel
@@ -784,7 +828,7 @@ with tab_goal:
                             unsafe_allow_html=True)
 
                 if new_rate != current_rate and st.button(f"✅ {logic.format_eur(new_rate)} als Sparrate übernehmen"):
-                    db.save_goal(goal["name"], goal["target"], new_rate)
+                    data.save_goal(goal["name"], goal["target"], new_rate)
                     st.session_state["flash"] = f"Neue Sparrate: {logic.format_eur(new_rate)} pro Monat"
                     st.rerun()
 

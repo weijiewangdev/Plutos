@@ -3,6 +3,7 @@
 Die App selbst (app.py) schreibt nie direkt SQL, sondern ruft nur diese Funktionen auf.
 """
 
+import functools
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -13,14 +14,36 @@ from pathlib import Path
 DB_PATH = Path(__file__).parent / "finanzen.db"
 
 
+class Database:
+    """Alle Funktionen dieser Datei, fest an EINE Datenbank-Datei gebunden.
+
+    Beispiel: data = Database("demo.db"); data.add_asset("ETF", "Depot", 500)
+    entspricht add_asset("ETF", "Depot", 500, db_path="demo.db").
+    Die App holt sich so ein Objekt pro Durchlauf (echte Daten oder Demo) und benutzt
+    nur dieses. Damit kann kein Aufruf aus Versehen in der falschen Datei landen.
+    """
+
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def __getattr__(self, name):
+        # Wird aufgerufen, wenn man z. B. data.get_assets schreibt: Wir holen die gleichnamige
+        # Funktion aus diesem Modul und setzen db_path fest auf unsere Datei.
+        function = globals().get(name)
+        if not callable(function) or name.startswith("_") or name == "Database":
+            raise AttributeError(name)
+        return functools.partial(function, db_path=self.path)
+
+
 @contextmanager
-def _connect(db_path=DB_PATH):
+def _connect(db_path=None):
     """Öffnet eine Verbindung, speichert am Ende (commit) und schließt sie wieder.
 
     Benutzung: `with _connect() as conn: ...`
+    Ohne db_path wird finanzen.db benutzt.
     Geht innerhalb des with-Blocks etwas schief, wird nichts gespeichert.
     """
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path or DB_PATH)
     conn.row_factory = sqlite3.Row  # Zeilen lassen sich dann wie ein dict lesen: row["name"]
     try:
         yield conn
@@ -29,7 +52,7 @@ def _connect(db_path=DB_PATH):
         conn.close()
 
 
-def init_db(db_path=DB_PATH):
+def init_db(db_path=None):
     """Legt die Tabellen an, falls sie noch nicht existieren. Wird bei jedem App-Start aufgerufen."""
     with _connect(db_path) as conn:
         conn.execute(
@@ -88,7 +111,7 @@ def init_db(db_path=DB_PATH):
         )
 
 
-def add_asset(name, category, value, db_path=DB_PATH):
+def add_asset(name, category, value, db_path=None):
     """Speichert einen neuen Vermögenswert."""
     with _connect(db_path) as conn:
         # Die ? sind Platzhalter. SQLite setzt die Werte sicher ein (Schutz vor SQL-Injection).
@@ -98,7 +121,7 @@ def add_asset(name, category, value, db_path=DB_PATH):
         )
 
 
-def get_assets(db_path=DB_PATH):
+def get_assets(db_path=None):
     """Gibt alle Vermögenswerte als Liste von dicts zurück, die wertvollsten zuerst."""
     with _connect(db_path) as conn:
         rows = conn.execute(
@@ -107,7 +130,7 @@ def get_assets(db_path=DB_PATH):
     return [dict(row) for row in rows]
 
 
-def update_asset(asset_id, name, category, value, db_path=DB_PATH):
+def update_asset(asset_id, name, category, value, db_path=None):
     """Ändert Name, Kategorie und Wert eines bestehenden Vermögenswerts."""
     with _connect(db_path) as conn:
         conn.execute(
@@ -116,13 +139,13 @@ def update_asset(asset_id, name, category, value, db_path=DB_PATH):
         )
 
 
-def delete_asset(asset_id, db_path=DB_PATH):
+def delete_asset(asset_id, db_path=None):
     """Löscht einen Vermögenswert anhand seiner id."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
 
 
-def add_debt(name, category, amount, db_path=DB_PATH):
+def add_debt(name, category, amount, db_path=None):
     """Speichert eine neue Schuld (Betrag positiv, z. B. 1200 für 1.200 € Kredit)."""
     with _connect(db_path) as conn:
         conn.execute(
@@ -131,7 +154,7 @@ def add_debt(name, category, amount, db_path=DB_PATH):
         )
 
 
-def get_debts(db_path=DB_PATH):
+def get_debts(db_path=None):
     """Gibt alle Schulden als Liste von dicts zurück, die größten zuerst."""
     with _connect(db_path) as conn:
         rows = conn.execute(
@@ -140,13 +163,13 @@ def get_debts(db_path=DB_PATH):
     return [dict(row) for row in rows]
 
 
-def delete_debt(debt_id, db_path=DB_PATH):
+def delete_debt(debt_id, db_path=None):
     """Löscht eine Schuld anhand ihrer id."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM debts WHERE id = ?", (debt_id,))
 
 
-def save_snapshot(day, value, db_path=DB_PATH):
+def save_snapshot(day, value, db_path=None):
     """Hält das Nettovermögen eines Tages fest. Pro Tag gibt es nur einen Wert, der letzte zählt."""
     with _connect(db_path) as conn:
         conn.execute(
@@ -158,7 +181,7 @@ def save_snapshot(day, value, db_path=DB_PATH):
         )
 
 
-def get_last_snapshot_before(day, db_path=DB_PATH):
+def get_last_snapshot_before(day, db_path=None):
     """Der jüngste gespeicherte Wert vor `day` als {'day': date, 'value': float}, oder None."""
     with _connect(db_path) as conn:
         row = conn.execute(
@@ -170,14 +193,14 @@ def get_last_snapshot_before(day, db_path=DB_PATH):
     return {"day": date.fromisoformat(row["day"]), "value": row["value"]}
 
 
-def get_setting(key, default=None, db_path=DB_PATH):
+def get_setting(key, default=None, db_path=None):
     """Liest eine Einstellung. Der Wert wird aus JSON zurückverwandelt (Zahl, Liste, dict ...)."""
     with _connect(db_path) as conn:
         row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
     return json.loads(row["value"]) if row else default
 
 
-def set_setting(key, value, db_path=DB_PATH):
+def set_setting(key, value, db_path=None):
     """Speichert eine Einstellung als JSON-Text."""
     with _connect(db_path) as conn:
         conn.execute(
@@ -189,7 +212,7 @@ def set_setting(key, value, db_path=DB_PATH):
         )
 
 
-def save_goal(name, target, monthly_rate, db_path=DB_PATH):
+def save_goal(name, target, monthly_rate, db_path=None):
     """Speichert das Sparziel. Gibt es schon eins, wird es überschrieben ("Upsert")."""
     with _connect(db_path) as conn:
         conn.execute(
@@ -204,7 +227,7 @@ def save_goal(name, target, monthly_rate, db_path=DB_PATH):
         )
 
 
-def get_goal(db_path=DB_PATH):
+def get_goal(db_path=None):
     """Gibt das Sparziel als dict zurück, oder None, wenn noch keins gesetzt wurde."""
     with _connect(db_path) as conn:
         row = conn.execute(

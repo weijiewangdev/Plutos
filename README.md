@@ -40,6 +40,28 @@ Button: „Noch keine Einträge, leg deinen ersten Vermögenswert an“ auf der 
 Tab Vermögen (der Button öffnet ein Fenster zum Anlegen), „Noch kein Sparziel“ mit Button auf der
 Übersicht, „Schuldenfrei!“ bei den Schulden.
 
+## Demo-Modus (zum Vorführen)
+
+In der Seitenleiste schaltet **🎬 Demo-Modus** realistische Beispieldaten ein: neun
+Vermögenswerte in acht Kategorien (vom ETF-Sparplan bis zur Jeansjacke), ein Autokredit und
+ein Ratenkauf, ein Sparziel bei 70 %, Level 4 und 5 von 6 Abzeichen. Seit gestern gibt es
+ein kleines Plus, damit auch die Veränderung im Kopfbereich etwas zeigt.
+
+- Die Beispieldaten liegen in einer **eigenen Datei `demo.db`**. Deine echten Daten in
+  `finanzen.db` werden im Demo-Modus weder gelesen noch verändert.
+- Jedes Einschalten startet mit frischen Beispieldaten. Beim Vorführen darfst du alles
+  ausprobieren, auch Löschen; „↺ Demo zurücksetzen“ stellt den Ausgangszustand wieder her.
+- Oben zeigt ein Chip „🎬 Demo-Daten“, dass es nicht deine Zahlen sind.
+- Beim Umschalten wird der Chat geleert, weil er sich auf die anderen Daten bezog.
+
+**Wie die Trennung funktioniert:** `db.Database(pfad)` ist ein kleines Objekt, das alle
+Funktionen aus `db.py` fest an eine Datei bindet. `app.py` erzeugt pro Durchlauf genau eins
+(`data`, echte Daten oder Demo) und spricht nur darüber mit der Datenbank.
+Ein früherer Ansatz mit einem globalen Umschalter hatte eine Lücke: Streamlit führt Dialoge
+(z. B. „Wirklich löschen?“) später einzeln aus, ohne den Rest des Skripts. Dort griff der
+Umschalter nicht, und das Löschen landete in der falschen Datei. Mit dem gebundenen Objekt
+behält auch der Dialog die Datei, die beim Öffnen galt. Ein Test sichert das ab.
+
 ## Startseite: Dashboard
 
 Der erste Tab **🏠 Übersicht** zeigt auf einen Blick:
@@ -154,6 +176,9 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
 - `test_assistant.py`: Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem
   simulierten Claude statt der echten API
 - `test_theme.py`: Designsystem, `config.toml` und CSS passen zusammen
+- `test_demo.py`: Beispieldaten sind vollständig (Kategorien, Kredit, Sparziel, Abzeichen),
+  starten jedes Mal frisch und berühren nie die echte Datenbank; `db.Database` bleibt an
+  seine Datei gebunden
 
 ## Designsystem
 
@@ -201,7 +226,8 @@ Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
 | `logic.py` | Reine Rechenlogik: Vermögen, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
-| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern (Vermögen) und löschen, Sparziel speichern |
+| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern (Vermögen) und löschen, Sparziel speichern; `Database` bindet alles an eine Datei |
+| `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |
 | `theme.py` | Designsystem: Farben, Schrift, Abstände, Radien, Schatten als Tokens |
@@ -271,4 +297,5 @@ Fünf Tabellen in `finanzen.db`:
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt
 die Schulden-Tabelle also automatisch dazu. Die Datei ist per `.gitignore` vom Repo
 ausgeschlossen, damit deine persönlichen Zahlen nicht auf GitHub landen.
-Zum Zurücksetzen einfach `finanzen.db` löschen.
+Zum Zurücksetzen einfach `finanzen.db` löschen. Der Demo-Modus benutzt dieselben Tabellen
+in einer eigenen Datei `demo.db` (ebenfalls nicht im Repo).
