@@ -24,10 +24,38 @@ st.set_page_config(page_title="LevelUp Finanzen", page_icon="🚀", layout="wide
 # ---------------------------------------------------------------------------
 # Designsystem einbinden: erst die Variablen aus theme.py, dann das Stylesheet,
 # das nur diese Variablen benutzt.
+# Hell oder dunkel: Streamlit sagt uns über st.context.theme, welche Variante gerade
+# aktiv ist. Danach richten sich unsere CSS-Variablen und die Diagramme.
 # ---------------------------------------------------------------------------
+#
+# Problem: Wechselt man im Menü ⋮ das Theme, startet Streamlit das Skript NICHT neu.
+# Unsere Karten blieben dann in der alten Variante. Deshalb gibt es einen kleinen,
+# unsichtbaren Baustein (offizielle Komponenten-API von Streamlit): Sein JavaScript läuft
+# bei jedem Theme-Wechsel neu, prüft die Hintergrundfarbe der App und meldet die neue
+# Variante an Python, falls sie nicht zu unserer passt. Das löst einen Neustart aus.
+THEME_SYNC_JS = """
+export default function ({ data, setTriggerValue }) {
+    const app = document.querySelector('[data-testid="stApp"]');
+    if (!app) return;
+    const [r, g, b] = getComputedStyle(app).backgroundColor.match(/\\d+/g).map(Number);
+    const actual = 0.299 * r + 0.587 * g + 0.114 * b > 128 ? "light" : "dark";
+    if (actual !== data.mode) setTriggerValue("mode", actual);
+}
+"""
+theme_sync = st.components.v2.component("theme_sync", js=THEME_SYNC_JS)
+
+if "theme_mode" not in st.session_state:
+    st.session_state["theme_mode"] = "light" if st.context.theme.type == "light" else "dark"
+with st.sidebar:
+    reported = theme_sync(data={"mode": st.session_state["theme_mode"]}, key="theme_sync",
+                          on_mode_change=lambda: None).mode
+if reported:  # nur in dem Durchlauf gesetzt, den der Baustein ausgelöst hat
+    st.session_state["theme_mode"] = reported
+theme_mode = st.session_state["theme_mode"]
+palette = theme.colors(theme_mode)
 CSS_FILE = Path(__file__).parent / "styles" / "app.css"
 st.markdown(
-    f"<style>\n{theme.css_variables()}\n{CSS_FILE.read_text(encoding='utf-8')}\n</style>",
+    f"<style>\n{theme.css_variables(theme_mode)}\n{CSS_FILE.read_text(encoding='utf-8')}\n</style>",
     unsafe_allow_html=True,
 )
 
@@ -51,7 +79,7 @@ def bar_html(fraction, big=False):
 def stat_card_html(icon, title, value, info, tone, extra_html=""):
     """Einheitliche Dashboard-Karte: Icon, Titel, Wert, Zusatzinfo.
 
-    tone ist der Name einer Farbe aus theme.COLORS (z. B. "success") und färbt Icon und Akzentlinie.
+    tone ist der Name einer Farbe aus theme.PALETTES (z. B. "success") und färbt Icon und Akzentlinie.
     """
     return (
         f'<div class="stat-card" style="--tone: var(--color-{tone})">'
@@ -298,6 +326,11 @@ with st.sidebar:
     else:
         st.caption("Zum Vorführen: lädt realistische Beispieldaten mit Kredit, Sparziel "
                    "und freigeschalteten Abzeichen.")
+
+    # Hell/Dunkel: Streamlit erlaubt keinen Wechsel aus Python heraus, nur über sein Menü.
+    st.markdown("### 🌗 Darstellung")
+    st.caption(f"Gerade: **{'Hell' if theme_mode == 'light' else 'Dunkel'}**. Umschalten im Menü "
+               "**⋮** oben rechts: Light, Dark oder System (wie dein Gerät).")
 
 if demo_mode and not demo.DEMO_DB_PATH.exists():
     demo.build_demo_database()
@@ -626,7 +659,7 @@ with tab_assets:
                     values=[by_category[c] for c in labels],
                     hole=0.6,  # macht aus dem Kuchen einen Donut
                     marker=dict(colors=[theme.CATEGORY_COLORS[c] for c in labels],
-                                line=dict(color=theme.COLORS["bg"], width=3)),
+                                line=dict(color=palette["bg"], width=3)),
                     texttemplate="%{percent:.0%}",  # Prozent ohne Nachkommastellen
                     hovertemplate="%{label}<br>%{value:,.2f} €<extra></extra>",
                     sort=True,
@@ -634,7 +667,7 @@ with tab_assets:
             )
             fig.update_layout(
                 paper_bgcolor="rgba(0,0,0,0)",
-                font=dict(color=theme.COLORS["text"], family=theme.FONT_FAMILY),
+                font=dict(color=palette["text"], family=theme.FONT_FAMILY),
                 margin=dict(t=10, b=10, l=10, r=10),
                 height=340,
                 legend=dict(orientation="v", x=1, y=0.5),
@@ -727,7 +760,7 @@ with tab_debts:
         for debt in debts:
             with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
                 st.markdown(
-                    entry_card_html(logic.DEBT_CATEGORIES[debt["category"]], theme.DEBT_COLOR,
+                    entry_card_html(logic.DEBT_CATEGORIES[debt["category"]], "var(--color-danger)",
                                     debt["name"], debt["category"], f"− {logic.format_eur(debt['amount'])}"),
                     unsafe_allow_html=True, width="stretch",
                 )

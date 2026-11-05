@@ -6,25 +6,47 @@
 - .streamlit/config.toml färbt Streamlits eigene Bausteine (Buttons, Eingabefelder).
   TOML kann kein Python einbinden, deshalb prüft tests/test_theme.py, dass die Werte dort
   mit dieser Datei übereinstimmen.
+
+Es gibt zwei Farbpaletten, "dark" und "light". Alles andere (Schrift, Abstände, Radien)
+ist in beiden Varianten gleich.
 """
 
 # --- Farben -----------------------------------------------------------------
-COLORS = {
-    # Marke
-    "primary": "#8B5CF6",   # Violett: Buttons, Fokus, aktive Tabs, freigeschaltete Abzeichen
-    "accent": "#EC4899",    # Pink: Verläufe und Hervorhebungen
-    # Status
-    "success": "#22C55E",   # Grün: Erfolg, Fortschritt
-    "warning": "#F59E0B",   # Orange: Hinweise
-    "danger": "#F43F5E",    # Rot: Schulden, Fehler, Löschen
-    "info": "#38BDF8",      # Hellblau: neutrale Infos
-    # Flächen und Text (dunkles Grundthema)
-    "bg": "#0F1020",        # Seitenhintergrund
-    "surface": "#1C1D3A",   # Karten, Eingabefelder
-    "border": "#2E2F55",    # Rahmen, Balken-Hintergrund
-    "text": "#F4F4FF",      # Haupttext
-    "muted": "#A5A6D6",     # Nebentext, Beschriftungen
+PALETTES = {
+    "dark": {
+        # Marke
+        "primary": "#8B5CF6",   # Violett: Buttons, Fokus, aktive Tabs, freigeschaltete Abzeichen
+        "primary_strong": "#7C3AED",  # dunkleres Violett für Flächen mit weißer Schrift
+        "accent": "#EC4899",    # Pink: Verläufe und Hervorhebungen
+        # Status
+        "success": "#22C55E",   # Grün: Erfolg, Fortschritt
+        "warning": "#F59E0B",   # Orange: Hinweise
+        "danger": "#F43F5E",    # Rot: Schulden, Fehler, Löschen
+        "info": "#38BDF8",      # Hellblau: neutrale Infos
+        # Flächen und Text
+        "bg": "#0F1020",        # Seitenhintergrund
+        "surface": "#1C1D3A",   # Karten, Eingabefelder
+        "border": "#2E2F55",    # Rahmen, Balken-Hintergrund
+        "text": "#F4F4FF",      # Haupttext
+        "muted": "#A5A6D6",     # Nebentext, Beschriftungen
+    },
+    # Hell: gleiche Farbfamilien, aber dunklere Töne, damit sie auf Weiß genug Kontrast haben
+    "light": {
+        "primary": "#7C3AED",
+        "primary_strong": "#6D28D9",
+        "accent": "#DB2777",
+        "success": "#16A34A",
+        "warning": "#D97706",
+        "danger": "#E11D48",
+        "info": "#0284C7",
+        "bg": "#F6F6FB",
+        "surface": "#FFFFFF",
+        "border": "#DCDCEC",
+        "text": "#1B1C3A",
+        "muted": "#5D5E86",
+    },
 }
+COLORS = PALETTES["dark"]  # Standard, falls keine Variante angegeben ist
 
 # Feste Farbe pro Vermögenskategorie, damit Diagramm, Liste und Karten zusammenpassen.
 CATEGORY_COLORS = {
@@ -37,6 +59,7 @@ CATEGORY_COLORS = {
     "Collectibles": "#F97316",
     "Auto": "#64748B",
 }
+# Kategoriefarben sind mittlere Töne und funktionieren auf hellem und dunklem Grund.
 DEBT_COLOR = COLORS["danger"]
 
 # --- Schrift ----------------------------------------------------------------
@@ -72,30 +95,49 @@ RADII = {
     "pill": "999px",   # Balken, Chips
 }
 
-# --- Schatten -----------------------------------------------------------------
+# --- Schatten (auf hellem Grund deutlich sanfter) -------------------------------
 SHADOWS = {
-    "card": "0 4px 16px rgba(0, 0, 0, 0.25)",
-    "glow": "0 0 18px rgba(139, 92, 246, 0.35)",   # primary mit Transparenz
-    "hero": "0 10px 40px rgba(139, 92, 246, 0.35)",
+    "dark": {
+        "card": "0 4px 16px rgba(0, 0, 0, 0.25)",
+        "glow": "0 0 18px rgba(139, 92, 246, 0.35)",   # primary mit Transparenz
+        "hero": "0 10px 40px rgba(139, 92, 246, 0.35)",
+    },
+    "light": {
+        "card": "0 4px 16px rgba(27, 28, 58, 0.07)",
+        "glow": "0 0 14px rgba(124, 58, 237, 0.22)",
+        "hero": "0 10px 32px rgba(124, 58, 237, 0.25)",
+    },
 }
 
-# --- Verläufe -----------------------------------------------------------------
-GRADIENTS = {
-    "hero": f"linear-gradient(135deg, {COLORS['primary']} 0%, {COLORS['accent']} 55%, {COLORS['warning']} 100%)",
-    "progress": f"linear-gradient(90deg, {COLORS['success']}, {COLORS['primary']}, {COLORS['accent']})",
-}
+
+def colors(mode="dark"):
+    """Die Farbpalette einer Variante ("dark" oder "light")."""
+    return PALETTES[mode]
 
 
-def css_variables():
-    """Erzeugt aus den Tokens einen CSS-Block mit Variablen, z. B. --color-primary: #8B5CF6;"""
+def gradients(mode="dark"):
+    """Verläufe, gebaut aus den Farben der jeweiligen Variante."""
+    c = PALETTES[mode]
+    return {
+        "hero": f"linear-gradient(135deg, {c['primary']} 0%, {c['accent']} 55%, {c['warning']} 100%)",
+        "progress": f"linear-gradient(90deg, {c['success']}, {c['primary']}, {c['accent']})",
+    }
+
+
+def css_variables(mode="dark"):
+    """Erzeugt aus den Tokens einen CSS-Block mit Variablen, z. B. --color-primary: #8B5CF6;
+
+    mode wählt die Farbpalette. Das Stylesheet bleibt in beiden Varianten dasselbe,
+    nur die Werte der Variablen ändern sich.
+    """
     groups = {
-        "color": COLORS,
+        "color": {name.replace("_", "-"): value for name, value in PALETTES[mode].items()},
         "font-size": FONT_SIZES,
         "font-weight": FONT_WEIGHTS,
         "space": SPACING,
         "radius": RADII,
-        "shadow": SHADOWS,
-        "gradient": GRADIENTS,
+        "shadow": SHADOWS[mode],
+        "gradient": gradients(mode),
     }
     lines = [f"    --{prefix}-{name}: {value};" for prefix, tokens in groups.items()
              for name, value in tokens.items()]

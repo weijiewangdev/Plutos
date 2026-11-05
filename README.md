@@ -190,21 +190,41 @@ Alle Gestaltungswerte stehen als **Design-Tokens** in `theme.py`. Von dort gehen
 | Streamlit-Bausteine (Buttons, Eingabefelder, Tabs) | `.streamlit/config.toml` mit denselben Werten |
 | Plotly-Diagramme | lesen die Python-Werte direkt |
 
-`tests/test_theme.py` prüft, dass `config.toml` zu `theme.py` passt und dass `app.css` keine
-festen Farben und keine undefinierten Variablen enthält.
+`tests/test_theme.py` prüft, dass `config.toml` zu `theme.py` passt, dass `app.css` keine
+festen Farben und keine undefinierten Variablen enthält und dass beide Varianten gut
+lesbar sind (Kontrast nach WCAG: Haupttext mindestens 7 : 1, Nebentext mindestens 4,5 : 1).
 
-**Farben**
+**Hell und Dunkel**
 
-| Token | Wert | Verwendung |
-|---|---|---|
-| `primary` | `#8B5CF6` Violett | Buttons, aktive Tabs, freigeschaltete Abzeichen |
-| `accent` | `#EC4899` Pink | Verläufe, Hervorhebungen |
-| `success` | `#22C55E` Grün | Erfolg, Fortschritt |
-| `warning` | `#F59E0B` Orange | Hinweise |
-| `danger` | `#F43F5E` Rot | Schulden, Fehler |
-| `info` | `#38BDF8` Hellblau | neutrale Infos |
-| `bg` / `surface` / `border` | `#0F1020` / `#1C1D3A` / `#2E2F55` | Hintergrund, Karten, Rahmen |
-| `text` / `muted` | `#F4F4FF` / `#A5A6D6` | Haupttext, Nebentext |
+Es gibt zwei Farbpaletten (`PALETTES["dark"]` und `PALETTES["light"]`) mit denselben Namen.
+Das Stylesheet ist für beide gleich; nur die Werte der CSS-Variablen wechseln.
+
+- **Umschalten:** im Menü **⋮** oben rechts: *Light*, *Dark* oder *System* (folgt dem Gerät).
+  Die Seitenleiste zeigt unter „🌗 Darstellung“, welche Variante aktiv ist, und wo man sie wechselt.
+  Ein eigener Schalter direkt in der Seitenleiste ist nicht möglich: Streamlit bietet keinen
+  Weg, sein Theme aus Python heraus zu ändern. Das ginge nur über Eingriffe in Streamlits
+  interne Speicherung, und das wäre bei jedem Update fehleranfällig.
+- **Mitziehen ohne Verzögerung:** Beim Wechsel im Menü startet Streamlit das Skript nicht neu.
+  Ein unsichtbarer Baustein über Streamlits offizielle Komponenten-API (`st.components.v2`)
+  läuft bei jedem Theme-Wechsel, liest die Hintergrundfarbe der App und meldet die neue
+  Variante an Python. Danach bekommen Karten, Ring, Chat und Diagramme sofort die passenden Farben.
+- **Diagramme:** Plotly bekommt Schriftfarbe und Trennlinien aus der aktiven Palette.
+
+**Farben** (dunkel / hell)
+
+| Token | Dunkel | Hell | Verwendung |
+|---|---|---|---|
+| `primary` | `#8B5CF6` | `#7C3AED` | Buttons, aktive Tabs, freigeschaltete Abzeichen |
+| `primary_strong` | `#7C3AED` | `#6D28D9` | Flächen mit weißer Schrift (eigene Chat-Blasen) |
+| `accent` | `#EC4899` | `#DB2777` | Verläufe, Hervorhebungen |
+| `success` | `#22C55E` | `#16A34A` | Erfolg, Fortschritt |
+| `warning` | `#F59E0B` | `#D97706` | Hinweise |
+| `danger` | `#F43F5E` | `#E11D48` | Schulden, Fehler |
+| `info` | `#38BDF8` | `#0284C7` | neutrale Infos |
+| `bg` | `#0F1020` | `#F6F6FB` | Seitenhintergrund |
+| `surface` | `#1C1D3A` | `#FFFFFF` | Karten |
+| `border` | `#2E2F55` | `#DCDCEC` | Rahmen, Balken-Hintergrund |
+| `text` / `muted` | `#F4F4FF` / `#A5A6D6` | `#1B1C3A` / `#5D5E86` | Haupttext, Nebentext |
 
 Jede Vermögenskategorie hat zusätzlich eine feste Farbe (`CATEGORY_COLORS` in `theme.py`)
 und ein festes Icon (`CATEGORIES` in `logic.py`). Beide werden überall gleich benutzt: im
@@ -215,7 +235,8 @@ jede Kategorie eine Farbe hat. Rot ist den Schulden vorbehalten und kommt bei ke
 **Schrift:** Poppins (400, 600, 800), Größen `xs` 0,75 rem bis `2xl` 2,2 rem.
 **Abstände:** 4er-Raster, `space-1` 4 px bis `space-6` 32 px.
 **Radien:** `sm` 10 px, `md` 14 px (Buttons, Felder, Listen), `lg` 20 px (Karten), `xl` 24 px (Kopfbereich), `pill`.
-**Schatten:** `card` (dezent), `glow` (violettes Leuchten für Abzeichen), `hero` (Kopfbereich).
+**Schatten:** `card` (dezent), `glow` (violettes Leuchten für Abzeichen), `hero` (Kopfbereich);
+in der hellen Variante deutlich sanfter.
 
 Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.css` per
 `var(--…)` benutzen, nie feste Farben ins CSS oder in `app.py` schreiben.

@@ -1,7 +1,13 @@
 # Theme für Streamlits eigene Bausteine (Buttons, Eingabefelder, Tabs, Meldungen).
 # Die Werte stammen aus theme.py. tests/test_theme.py prüft, dass beide übereinstimmen.
+# Gemeinsames steht unter [theme], die Farben je Variante unter [theme.light] und [theme.dark].
 [theme]
-base = "dark"
+font = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap"
+headingFont = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap"
+baseRadius = "0.875rem"
+buttonRadius = "0.875rem"
+
+[theme.dark]
 primaryColor = "#8B5CF6"
 backgroundColor = "#0F1020"
 secondaryBackgroundColor = "#1C1D3A"
@@ -12,10 +18,18 @@ orangeColor = "#F59E0B"
 redColor = "#F43F5E"
 blueColor = "#38BDF8"
 violetColor = "#8B5CF6"
-font = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap"
-headingFont = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap"
-baseRadius = "0.875rem"
-buttonRadius = "0.875rem"
+
+[theme.light]
+primaryColor = "#7C3AED"
+backgroundColor = "#F6F6FB"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1B1C3A"
+borderColor = "#DCDCEC"
+greenColor = "#16A34A"
+orangeColor = "#D97706"
+redColor = "#E11D48"
+blueColor = "#0284C7"
+violetColor = "#7C3AED"
 
 # Keine Nutzungsstatistiken an Streamlit senden
 [browser]

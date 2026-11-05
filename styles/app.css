@@ -2,6 +2,9 @@
    Alle Werte kommen als CSS-Variablen aus theme.py (z. B. var(--color-primary)).
    Hier stehen keine festen Farben oder Größen, damit das Designsystem die einzige Quelle bleibt. */
 
+/* Der unsichtbare Theme-Abgleich (st.components.v2) soll keinen Platz einnehmen */
+.st-key-theme_sync { display: none; }
+
 /* --- Kopfzeile -------------------------------------------------------------- */
 .topbar {
     display: flex;
@@ -320,7 +323,7 @@
     font-size: var(--font-size-xs);
 }
 .ob-step.current { color: var(--color-text); font-weight: var(--font-weight-semibold); }
-.ob-step.current .ob-dot { border-color: var(--color-primary); background: var(--color-primary); color: white; }
+.ob-step.current .ob-dot { border-color: var(--color-primary-strong); background: var(--color-primary-strong); color: white; }
 .ob-step.done .ob-dot { border-color: var(--color-success); color: var(--color-success); }
 .ob-count { text-align: center; color: var(--color-muted); font-size: var(--font-size-xs); margin-top: var(--space-2); }
 .ob-intro { text-align: center; margin: var(--space-5) 0 var(--space-4); }
@@ -363,7 +366,7 @@
     border-top-left-radius: var(--space-1);    /* kleine Ecke zeigt zum Avatar */
 }
 [class*="st-key-bubble_u_"] {
-    background: var(--color-primary);
+    background: var(--color-primary-strong);   /* dunkler, damit weiße Schrift gut lesbar ist */
     color: white;
     border-top-right-radius: var(--space-1);
 }
