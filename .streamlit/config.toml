@@ -34,3 +34,8 @@ violetColor = "#7C3AED"
 # Keine Nutzungsstatistiken an Streamlit senden
 [browser]
 gatherUsageStats = false
+
+# Ansicht für Nutzer statt für Entwickler: Kein "Deploy"-Button und keine Entwickler-Einträge
+# im Menü oben rechts. Das Menü selbst bleibt, dort wählt man Hell oder Dunkel.
+[client]
+toolbarMode = "viewer"

@@ -35,6 +35,15 @@ def test_update_asset_changes_only_that_entry(db_path):
         db.update_asset(etf["id"], "MSCI World", "Depot", -5, db_path)
 
 
+def test_update_debt_changes_only_that_entry(db_path):
+    db.add_debt("Handy", "Ratenkauf", 600, db_path)
+    db.add_debt("Auto", "Kredit", 4000, db_path)
+    car = next(d for d in db.get_debts(db_path) if d["name"] == "Auto")
+    db.update_debt(car["id"], "Autokredit", "Kredit", 3800, db_path)
+    debts = {d["name"]: (d["category"], d["amount"]) for d in db.get_debts(db_path)}
+    assert debts == {"Autokredit": ("Kredit", 3800.0), "Handy": ("Ratenkauf", 600.0)}
+
+
 def test_debts_roundtrip(db_path):
     db.add_debt("Handy", "Ratenkauf", 600, db_path)
     db.add_debt("Dispo", "Dispo", 900, db_path)

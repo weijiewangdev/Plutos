@@ -4,6 +4,20 @@ Eine gamifizierte Finanz-App für junge Anleger, gebaut mit Python und Streamlit
 Du erfasst dein Vermögen, siehst, wie es sich auf Kategorien verteilt, setzt dir ein
 Sparziel und steigst dabei Level auf und sammelst Abzeichen.
 
+## Screenshots
+
+Aufgenommen mit den Beispieldaten aus dem Demo-Modus.
+
+| Startseite | Level und Abzeichen |
+|---|---|
+| ![Dashboard mit Nettovermögen und Kennzahl-Karten](docs/screenshots/dashboard.jpg) | ![XP-Leiste, Level-Stufen und Abzeichen-Galerie](docs/screenshots/gamification.jpg) |
+| **Vermögen** | **Sparziel** |
+| ![Donut-Diagramm und Kategorie-Kacheln](docs/screenshots/vermoegen.jpg) | ![Fortschrittsring mit Meilensteinen](docs/screenshots/sparziel.jpg) |
+
+<img src="docs/screenshots/handy-hell.jpg" alt="Startseite auf dem Handy in der hellen Variante" width="260">
+
+*Handy-Ansicht (390 px) in der hellen Variante*
+
 ## Funktionen (Etappe 1)
 
 - **Vermögen erfassen:** Name, Kategorie und aktueller Wert. Kategorien: Bankkonto, Depot,
@@ -110,9 +124,10 @@ Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
 ## Funktionen (Etappe 3): Schulden
 
 - Neuer Tab **💳 Schulden**: Name, Art (Kredit, Ratenkauf, Dispo, Studienkredit,
-  Privat geliehen, Sonstiges) und offener Betrag
-- **Nettovermögen = Vermögen − Schulden**, angezeigt in der Kopfzeile und als Bilanz
-  im Schulden-Tab. Es kann auch negativ sein
+  Privat geliehen, Sonstiges) und offener Betrag; jeder Eintrag lässt sich wie ein
+  Vermögenswert bearbeiten (✏️) und löschen (🗑️)
+- **Nettovermögen = Vermögen − Schulden**, angezeigt auf der Startseite. Der Schulden-Tab
+  zeigt, was offen ist und wie hoch das Nettovermögen ohne Schulden wäre. Es kann auch negativ sein
 - Level, Sparziel-Fortschritt, Restdauer und Abzeichen rechnen mit dem Nettovermögen;
   das Diagramm und die Kategorie-Anteile zeigen das Vermögen ohne Schulden
 - Der Assistent kennt die Schulden und unterscheidet Vermögen und Nettovermögen
@@ -171,7 +186,7 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
 
 - `test_logic.py`: alle Rechnungen, z. B. Nettovermögen mit Schulden, Aufrunden der Monate,
   negatives Nettovermögen
-- `test_db.py`: Speichern, Lesen, Löschen in einer frischen Test-Datenbank, Ablehnen negativer
+- `test_db.py`: Speichern, Lesen, Bearbeiten, Löschen in einer frischen Test-Datenbank, Ablehnen negativer
   Beträge und das Nachrüsten der Schulden-Tabelle in einer alten Datenbank
 - `test_assistant.py`: Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem
   simulierten Claude statt der echten API
@@ -245,8 +260,7 @@ Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.
 am Ende von `app.css`; ab dieser Breite stapelt Streamlit die Spalten untereinander):
 
 - **Tabs** brechen auf zwei Zeilen um, statt seitlich zu scrollen. Sonst wäre der Assistent
-  hinter dem Rand versteckt. Den aktiven Reiter markiert eine eigene Unterstreichung, weil
-  Streamlits bewegliche Linie bei zwei Zeilen an der falschen Stelle läge.
+  hinter dem Rand versteckt.
 - **Überschriften** sind kleiner, damit sie nicht über drei Zeilen laufen.
 - **Listeneinträge:** Der Betrag steht unter dem Namen, sodass der Name die ganze Breite
   bekommt (vorher war für „ETF-Sparplan“ nur Platz für „ETF-“).
@@ -255,13 +269,19 @@ am Ende von `app.css`; ab dieser Breite stapelt Streamlit die Spalten untereinan
 - **Donut-Diagramm** ohne Legende: Die Kategorie-Kacheln darunter zeigen dieselbe Information.
   So bleibt der Ring auf jeder Breite groß, und Prozentzahlen stehen nur auf Stücken ab 4 %.
 
+**Bedienmuster:** Jeder Daten-Tab ist gleich aufgebaut. Oben steht die Überschrift mit genau
+einem Aktions-Button rechts daneben („➕ Vermögenswert hinzufügen“, „➕ Schuld eintragen“,
+„✏️ Ziel ändern“; Funktion `section_header` in `app.py`). Formulare öffnen sich als Dialog,
+statt dauerhaft eine Spalte zu belegen, und jede Liste hat pro Eintrag ✏️ und 🗑️.
+Warum das so ist, steht im [Design-Review](docs/design-review.md).
+
 ## Projektaufbau
 
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
 | `logic.py` | Reine Rechenlogik: Vermögen, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
-| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern (Vermögen) und löschen, Sparziel speichern; `Database` bindet alles an eine Datei |
+| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern; `Database` bindet alles an eine Datei |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |
@@ -269,6 +289,7 @@ am Ende von `app.css`; ab dieser Breite stapelt Streamlit die Spalten untereinan
 | `styles/app.css` | Zentrales Stylesheet, benutzt nur die Tokens als CSS-Variablen |
 | `.streamlit/config.toml` | Theme für Streamlits eigene Bausteine (Werte aus `theme.py`) |
 | `.env.example` | Vorlage für die `.env`-Datei mit dem API-Key |
+| `docs/` | [Anleitung zum Projekt](docs/ANLEITUNG.md), Design-Review und Screenshots für dieses README |
 
 Die Python-Dateien sind bewusst getrennt: `app.py` weiß nichts von SQL oder der API,
 und `logic.py` weiß nichts von Streamlit, der Datenbank oder der KI. So kann man jeden

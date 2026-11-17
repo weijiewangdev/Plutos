@@ -115,11 +115,29 @@ def colors(mode="dark"):
     return PALETTES[mode]
 
 
+def darken(hex_color, amount):
+    """Mischt eine Farbe mit Schwarz. amount=0.25 heißt: 25 % dunkler."""
+    channels = [int(hex_color[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(c * (1 - amount)):02X}" for c in channels)
+
+
+def hero_stops(mode="dark"):
+    """Die Farben des Verlaufs im Kopfbereich, auf denen weiße Schrift steht.
+
+    Früher lief der Verlauf bis Orange (warning). Weiß auf Orange hat aber nur etwa 2 : 1
+    Kontrast und ist schlecht lesbar. Jetzt geht er von kräftigem Violett zu dunklem Pink;
+    tests/test_theme.py prüft, dass weiße Schrift auf jeder Stufe mindestens 4,5 : 1 hat.
+    """
+    c = PALETTES[mode]
+    return [c["primary_strong"], darken(c["accent"], 0.25)]
+
+
 def gradients(mode="dark"):
     """Verläufe, gebaut aus den Farben der jeweiligen Variante."""
     c = PALETTES[mode]
+    start, end = hero_stops(mode)
     return {
-        "hero": f"linear-gradient(135deg, {c['primary']} 0%, {c['accent']} 55%, {c['warning']} 100%)",
+        "hero": f"linear-gradient(135deg, {start} 0%, {end} 100%)",
         "progress": f"linear-gradient(90deg, {c['success']}, {c['primary']}, {c['accent']})",
     }
 

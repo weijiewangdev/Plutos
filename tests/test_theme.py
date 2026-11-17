@@ -78,6 +78,13 @@ def test_text_is_readable(mode):
     assert contrast("#FFFFFF", c["primary_strong"]) >= 4.5  # weiße Schrift in Chat-Blasen
 
 
+@pytest.mark.parametrize("mode", MODES)
+def test_white_text_on_hero_gradient_is_readable(mode):
+    """Auf dem Kopfbereich steht weiße Schrift, also muss jede Farbe des Verlaufs dunkel genug sein."""
+    for stop in theme.hero_stops(mode):
+        assert contrast("#FFFFFF", stop) >= 4.5, f"Weiß auf {stop} ist zu schwach"
+
+
 def test_css_has_no_hardcoded_colors():
     assert not re.findall(r"#[0-9A-Fa-f]{3,8}\b", CSS), "Farben gehören nach theme.py"
 

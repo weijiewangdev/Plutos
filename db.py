@@ -163,6 +163,15 @@ def get_debts(db_path=None):
     return [dict(row) for row in rows]
 
 
+def update_debt(debt_id, name, category, amount, db_path=None):
+    """Ändert Name, Art und offenen Betrag einer bestehenden Schuld."""
+    with _connect(db_path) as conn:
+        conn.execute(
+            "UPDATE debts SET name = ?, category = ?, amount = ? WHERE id = ?",
+            (name, category, amount, debt_id),
+        )
+
+
 def delete_debt(debt_id, db_path=None):
     """Löscht eine Schuld anhand ihrer id."""
     with _connect(db_path) as conn:

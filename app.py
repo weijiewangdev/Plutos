@@ -202,6 +202,19 @@ def asset_form_fields(asset=None):
     return name, category, value
 
 
+def debt_form_fields(debt=None):
+    """Die Eingabefelder für eine Schuld, gebraucht im Dialog zum Anlegen und zum Bearbeiten."""
+    categories = list(logic.DEBT_CATEGORIES)
+    name = st.text_input("Name", value=debt["name"] if debt else "", placeholder="z. B. Handy-Ratenkauf")
+    category = st.selectbox(
+        "Art", categories, index=categories.index(debt["category"]) if debt else 0,
+        format_func=lambda c: f"{logic.DEBT_CATEGORIES[c]} {c}",
+    )
+    amount = st.number_input("Offener Betrag (€)", min_value=0.0, step=10.0, format="%.2f",
+                             value=float(debt["amount"]) if debt else 0.0)
+    return name, category, amount
+
+
 def goal_form_fields(goal=None):
     """Die Eingabefelder für das Sparziel. Muss innerhalb von st.form stehen."""
     name = st.text_input("Wofür sparst du?", value=goal["name"] if goal else "",
@@ -247,6 +260,18 @@ def empty_state(icon, title, text, button_label=None, key=None):
     return bool(button_label) and st.button(button_label, key=key, type="primary", width="stretch")
 
 
+def section_header(title, button_label=None, key=None):
+    """Überschrift eines Tabs mit dem passenden Aktions-Button rechts daneben.
+
+    So funktioniert jeder Tab gleich: Oben steht, worum es geht, und daneben der eine Button,
+    der etwas Neues anlegt oder ändert. Das Formular öffnet sich erst dann als Dialog,
+    statt dauerhaft Platz zu belegen. Gibt zurück, ob der Button geklickt wurde.
+    """
+    with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+        st.subheader(title, anchor=False, width="content")
+        return bool(button_label) and st.button(button_label, key=key, type="primary")
+
+
 @st.dialog("Vermögenswert hinzufügen")
 def add_asset_dialog():
     with st.form("add_asset_dialog_form"):
@@ -256,13 +281,44 @@ def add_asset_dialog():
         st.rerun()
 
 
-@st.dialog("Sparziel setzen")
-def goal_dialog():
+@st.dialog("Sparziel")
+def goal_dialog(goal=None):
+    """Neues Ziel setzen oder, mit `goal`, das bestehende ändern."""
     with st.form("goal_dialog_form"):
-        fields = goal_form_fields()
+        fields = goal_form_fields(goal)
         submitted = st.form_submit_button("💾 Ziel speichern", type="primary", width="stretch")
+    st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen (Vermögen minus Schulden).")
     if submitted and save_goal_from_form(*fields):
-        st.rerun()
+        st.rerun()  # ist das Ziel schon erreicht, feiert das Abzeichen „Ziel erreicht“
+
+
+@st.dialog("Schuld eintragen")
+def add_debt_dialog():
+    with st.form("add_debt_dialog_form"):
+        name, category, amount = debt_form_fields()
+        submitted = st.form_submit_button("➕ Eintragen", type="primary", width="stretch")
+    if submitted:
+        if not name.strip():
+            st.error("Bitte gib einen Namen ein.")
+        else:
+            data.add_debt(name.strip(), category, amount)
+            st.session_state["flash"] = f"{logic.DEBT_CATEGORIES[category]} {name.strip()} erfasst"
+            st.rerun()
+
+
+@st.dialog("Schuld bearbeiten")
+def edit_debt_dialog(debt):
+    """Gleiches Muster wie bei den Vermögenswerten: vorausgefülltes Formular im Fenster."""
+    with st.form(f"edit_debt_{debt['id']}"):
+        name, category, amount = debt_form_fields(debt)
+        saved = st.form_submit_button("💾 Speichern", type="primary", width="stretch")
+    if saved:
+        if not name.strip():
+            st.error("Bitte gib einen Namen ein.")
+        else:
+            data.update_debt(debt["id"], name.strip(), category, amount)
+            st.session_state["flash"] = f"{logic.DEBT_CATEGORIES[category]} {name.strip()} gespeichert"
+            st.rerun()
 
 
 @st.dialog("Vermögenswert bearbeiten")
@@ -629,29 +685,24 @@ with tab_home:
 # Tab 1: Vermögen erfassen und anzeigen
 # ---------------------------------------------------------------------------
 with tab_assets:
-    left, right = st.columns([1, 1.4], gap="large")
+    # Ohne Einträge zeigt der Platzhalter den Button, dann braucht es oben keinen zweiten.
+    if section_header("💰 Dein Vermögen", "➕ Vermögenswert hinzufügen" if assets else None,
+                      key="add_asset"):
+        add_asset_dialog()
 
-    with left:
-        st.subheader("Neuen Vermögenswert hinzufügen")
-        # Ein Formular schickt alle Felder gemeinsam ab, erst beim Klick auf den Button.
-        with st.form("asset_form", clear_on_submit=True):
-            fields = asset_form_fields()
-            submitted = st.form_submit_button("➕ Hinzufügen", width="stretch")
-
-        # st.rerun() startet das Skript neu, damit alle Zahlen oben aktuell sind.
-        if submitted and save_new_asset(*fields):
-            st.rerun()
-
-    with right:
-        st.subheader("Verteilung nach Kategorie")
-        by_category = logic.totals_by_category(assets)
-        if not by_category:
-            if empty_state("🍩", "Noch keine Einträge",
-                           "Leg deinen ersten Vermögenswert an. Hier siehst du dann, "
-                           "wie sich dein Vermögen auf die Kategorien verteilt.",
-                           "➕ Ersten Vermögenswert anlegen", key="empty_assets"):
-                add_asset_dialog()
-        else:
+    by_category = logic.totals_by_category(assets)
+    if not by_category:
+        if empty_state("🍩", "Noch keine Einträge",
+                       "Leg deinen ersten Vermögenswert an. Hier siehst du dann, "
+                       "wie sich dein Vermögen auf die Kategorien verteilt.",
+                       "➕ Ersten Vermögenswert anlegen", key="empty_assets"):
+            add_asset_dialog()
+    else:
+        # Donut oben, darunter die Kategorie-Kacheln über die volle Breite. Das CSS-Raster
+        # stellt so viele Kacheln nebeneinander, wie Platz ist: am Handy zwei, am großen Bildschirm fünf.
+        # (Zwei Spalten nebeneinander wären mit offener Seitenleiste zu schmal.)
+        chart_col, tiles_col = st.container(), st.container()
+        with chart_col:
             labels = list(by_category)
             # Prozent nur auf Stücken ab 4 %: Bei kleineren passt die Zahl nicht hinein,
             # und außen daneben drängen sich die Beschriftungen (vor allem auf dem Handy).
@@ -685,6 +736,7 @@ with tab_assets:
             )
             st.plotly_chart(fig, width="stretch")
 
+        with tiles_col:
             # Kategorien-Summen als Kacheln, jede in ihrer Kategoriefarbe.
             # Anteil am Vermögen ohne Schulden, sonst ergäbe die Summe mehr als 100 %.
             tiles = []
@@ -701,9 +753,7 @@ with tab_assets:
                 )
             st.markdown(f'<div class="cat-grid">{"".join(tiles)}</div>', unsafe_allow_html=True)
 
-    # Die Liste erscheint erst, wenn es Einträge gibt; vorher zeigt rechts der Platzhalter den Weg.
-    if assets:
-        st.subheader("Deine Vermögenswerte")
+        st.subheader("Alle Einträge", anchor=False)
     for asset in assets:
         share = asset["value"] / assets_total if assets_total else 0
         # Eine waagrechte Zeile: links die Karte (nimmt den Platz), rechts die beiden Buttons.
@@ -725,153 +775,122 @@ with tab_assets:
 # Tab 2: Schulden erfassen und anzeigen
 # ---------------------------------------------------------------------------
 with tab_debts:
-    left, right = st.columns([1, 1.4], gap="large")
+    if section_header("💳 Deine Schulden", "➕ Schuld eintragen" if debts else None, key="add_debt"):
+        add_debt_dialog()
 
-    with left:
-        st.subheader("Neue Schuld hinzufügen")
-        with st.form("debt_form", clear_on_submit=True):
-            debt_name = st.text_input("Name", placeholder="z. B. Handy-Ratenkauf")
-            debt_category = st.selectbox(
-                "Art",
-                list(logic.DEBT_CATEGORIES),
-                format_func=lambda c: f"{logic.DEBT_CATEGORIES[c]} {c}",
+    if not debts:
+        if empty_state("💪", "Schuldenfrei!",
+                       "Hier ist nichts offen. Zahlst du etwas ab, zum Beispiel einen Ratenkauf, "
+                       "trag es hier ein. Schulden werden vom Vermögen abgezogen.",
+                       "➕ Schuld eintragen", key="empty_debts"):
+            add_debt_dialog()
+    else:
+        # Eine Zusammenfassung statt dreier Karten: Vermögen und Nettovermögen stehen schon
+        # auf der Startseite. Hier zählt, was die Schulden ausmachen.
+        card("Offen insgesamt", f"− {logic.format_eur(debts_total)}",
+             f"Ohne Schulden läge dein Nettovermögen bei {logic.format_eur(assets_total)} "
+             f"statt {logic.format_eur(total)}.", compact=True)
+        st.subheader("Alle Einträge", anchor=False)
+
+    # Gleiches Muster wie bei den Vermögenswerten: Karte links, Bearbeiten und Löschen rechts
+    for debt in debts:
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
+            st.markdown(
+                entry_card_html(logic.DEBT_CATEGORIES[debt["category"]], "var(--color-danger)",
+                                debt["name"], debt["category"], f"− {logic.format_eur(debt['amount'])}"),
+                unsafe_allow_html=True, width="stretch",
             )
-            debt_amount = st.number_input("Offener Betrag (€)", min_value=0.0, step=10.0, format="%.2f")
-            debt_submitted = st.form_submit_button("➕ Hinzufügen", width="stretch")
-
-        if debt_submitted:
-            if not debt_name.strip():
-                st.error("Bitte gib einen Namen ein.")
-            else:
-                data.add_debt(debt_name.strip(), debt_category, debt_amount)
-                st.session_state["flash"] = f"{logic.DEBT_CATEGORIES[debt_category]} {debt_name.strip()} erfasst"
-                st.rerun()
-
-        st.caption("Trage hier ein, was du noch zurückzahlen musst. "
-                   "Schulden werden vom Vermögen abgezogen.")
-
-    with right:
-        st.subheader("Deine Bilanz")
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            card("Vermögen", logic.format_eur(assets_total), compact=True)
-        with c2:
-            card("Schulden", f"− {logic.format_eur(debts_total)}", compact=True)
-        with c3:
-            card("Nettovermögen", logic.format_eur(total), compact=True)
-        st.write("")
-
-        if not debts:
-            empty_state("💪", "Schuldenfrei!",
-                        "Hier ist nichts offen. Zahlst du etwas ab, zum Beispiel einen Ratenkauf, "
-                        "trag es im Formular ein.")
-        for debt in debts:
-            with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
-                st.markdown(
-                    entry_card_html(logic.DEBT_CATEGORIES[debt["category"]], "var(--color-danger)",
-                                    debt["name"], debt["category"], f"− {logic.format_eur(debt['amount'])}"),
-                    unsafe_allow_html=True, width="stretch",
-                )
-                if st.button("🗑️", key=f"del_debt_{debt['id']}", help="Löschen"):
-                    confirm_delete_dialog(debt["name"], data.delete_debt, debt["id"])
+            if st.button("✏️", key=f"edit_debt_{debt['id']}", help="Bearbeiten"):
+                edit_debt_dialog(debt)
+            if st.button("🗑️", key=f"del_debt_{debt['id']}", help="Löschen"):
+                confirm_delete_dialog(debt["name"], data.delete_debt, debt["id"])
 
 # ---------------------------------------------------------------------------
 # Tab 3: Sparziel
 # ---------------------------------------------------------------------------
 with tab_goal:
-    left, right = st.columns([1, 1.4], gap="large")
+    if not goal:
+        if empty_state("🎯", "Noch kein Sparziel",
+                       "Wofür sparst du? Setz dir ein Ziel. Hier siehst du dann deinen Fortschritt, "
+                       "die Meilensteine und wann du es erreichst.",
+                       "🎯 Sparziel setzen", key="empty_goal_tab"):
+            goal_dialog()
+    else:
+        progress = logic.goal_progress(total, goal["target"])
+        months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
+        milestones = logic.goal_milestones(total, goal["target"])
+        rate_text = logic.format_eur(goal["monthly_rate"])
 
-    with left:
-        st.subheader("Dein Sparziel")
-        with st.form("goal_form"):
-            fields = goal_form_fields(goal)
-            saved = st.form_submit_button("💾 Ziel speichern", width="stretch")
+        if section_header(f"🎯 {goal['name']}", "✏️ Ziel ändern", key="edit_goal"):
+            goal_dialog(goal)
+        # Ring links, Meilensteine rechts (auf dem Handy untereinander)
+        st.markdown(
+            f'<div class="goal-hero">{goal_ring_html(progress, milestones)}'
+            f'{milestones_html(milestones, total, goal["target"])}</div>',
+            unsafe_allow_html=True,
+        )
 
-        if saved and save_goal_from_form(*fields):
-            st.rerun()  # ist das Ziel schon erreicht, feiert das Abzeichen „Ziel erreicht“
-
-        st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen (Vermögen minus Schulden).")
-
-    with right:
-        if not goal:
-            empty_state("🎯", "Noch kein Sparziel",
-                        "Wofür sparst du? Trag dein Ziel ins Formular ein. Hier siehst du dann "
-                        "deinen Fortschritt, die Meilensteine und wann du es erreichst.")
+        # Der motivierende Satz, je nach Lage
+        if months == 0:
+            sentence = "🏆 <b>Geschafft!</b> Du hast dein Ziel erreicht. Zeit für ein neues?"
+        elif months is None:
+            sentence = ("⏸️ Mit 0 € Sparrate kommst du leider nicht ans Ziel. "
+                        "Probier unten aus, was schon eine kleine Rate bewirkt.")
         else:
-            progress = logic.goal_progress(total, goal["target"])
-            months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
-            milestones = logic.goal_milestones(total, goal["target"])
-            rate_text = logic.format_eur(goal["monthly_rate"])
+            sentence = (f"📅 Bei deiner Sparrate von <b>{rate_text}</b> erreichst du dein Ziel "
+                        f"im <b>{logic.target_month(months)}</b>.")
+        st.markdown(f'<div class="goal-sentence">{sentence}</div>', unsafe_allow_html=True)
 
-            st.subheader(f"🎯 {goal['name']}")
-            # Ring links, Meilensteine rechts (auf dem Handy untereinander)
-            st.markdown(
-                f'<div class="goal-hero">{goal_ring_html(progress, milestones)}'
-                f'{milestones_html(milestones, total, goal["target"])}</div>',
-                unsafe_allow_html=True,
-            )
-
-            # Der motivierende Satz, je nach Lage
+        c1, c2 = st.columns(2)
+        with c1:
+            card("Es fehlen noch", logic.format_eur(max(goal["target"] - total, 0)),
+                 f"{logic.format_eur(total)} von {logic.format_eur(goal['target'])}", compact=True)
+        with c2:
             if months == 0:
-                sentence = "🏆 <b>Geschafft!</b> Du hast dein Ziel erreicht. Zeit für ein neues?"
+                card("Restdauer", "0 Monate", "Ziel erreicht", compact=True)
             elif months is None:
-                sentence = ("⏸️ Mit 0 € Sparrate kommst du leider nicht ans Ziel. "
-                            "Probier unten aus, was schon eine kleine Rate bewirkt.")
+                card("Restdauer", "∞", "ohne Sparrate", compact=True)
             else:
-                sentence = (f"📅 Bei deiner Sparrate von <b>{rate_text}</b> erreichst du dein Ziel "
-                            f"im <b>{logic.target_month(months)}</b>.")
-            st.markdown(f'<div class="goal-sentence">{sentence}</div>', unsafe_allow_html=True)
+                years, rest = divmod(months, 12)
+                sub = f"≈ {years} J. {rest} Mon." if years else "weniger als ein Jahr"
+                card("Restdauer", f"{months} Monate", sub, compact=True)
 
-            c1, c2 = st.columns(2)
-            with c1:
-                card("Es fehlen noch", logic.format_eur(max(goal["target"] - total, 0)),
-                     f"{logic.format_eur(total)} von {logic.format_eur(goal['target'])}", compact=True)
-            with c2:
-                if months == 0:
-                    card("Restdauer", "0 Monate", "Ziel erreicht", compact=True)
-                elif months is None:
-                    card("Restdauer", "∞", "ohne Sparrate", compact=True)
+        # --- Was wäre, wenn? Sparrate ausprobieren, ohne etwas zu speichern ---
+        if months != 0:
+            st.markdown("#### 🎚️ Was wäre, wenn …")
+            current_rate = float(goal["monthly_rate"])
+            # Obergrenze: das Doppelte der Rate, mindestens aber 500 €, auf 50 € gerundet
+            slider_max = float(math.ceil(max(current_rate * 2, 500) / 50) * 50)
+            # Die Rate steckt im key: Wird das Ziel neu gespeichert, startet der Regler frisch.
+            new_rate = st.slider("Monatliche Sparrate", min_value=0.0, max_value=slider_max,
+                                 value=current_rate, step=10.0, format="%.0f €",
+                                 key=f"whatif_{current_rate}")
+            new_months = logic.months_to_goal(total, goal["target"], new_rate)
+            saved_months = logic.months_saved(total, goal["target"], current_rate, new_rate)
+
+            if new_months is None:
+                tone, text = "warning", "Mit 0 € pro Monat kommst du nicht ans Ziel."
+            else:
+                when = f"im <b>{logic.target_month(new_months)}</b> am Ziel"
+                if saved_months is None:  # bisher 0 € Sparrate
+                    tone, text = "success", f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}."
+                elif saved_months > 0:
+                    word = "Monat" if saved_months == 1 else "Monate"
+                    tone, text = "success", (f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, "
+                                             f"<b>{saved_months} {word} früher</b>. 🚀")
+                elif saved_months < 0:
+                    word = "Monat" if saved_months == -1 else "Monate"
+                    tone, text = "warning", (f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, "
+                                             f"{-saved_months} {word} später.")
                 else:
-                    years, rest = divmod(months, 12)
-                    sub = f"≈ {years} J. {rest} Mon." if years else "weniger als ein Jahr"
-                    card("Restdauer", f"{months} Monate", sub, compact=True)
+                    tone, text = "muted", f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, wie bisher."
+            st.markdown(f'<div class="whatif" style="--tone: var(--color-{tone})">{text}</div>',
+                        unsafe_allow_html=True)
 
-            # --- Was wäre, wenn? Sparrate ausprobieren, ohne etwas zu speichern ---
-            if months != 0:
-                st.markdown("#### 🎚️ Was wäre, wenn …")
-                current_rate = float(goal["monthly_rate"])
-                # Obergrenze: das Doppelte der Rate, mindestens aber 500 €, auf 50 € gerundet
-                slider_max = float(math.ceil(max(current_rate * 2, 500) / 50) * 50)
-                # Die Rate steckt im key: Wird das Ziel neu gespeichert, startet der Regler frisch.
-                new_rate = st.slider("Monatliche Sparrate", min_value=0.0, max_value=slider_max,
-                                     value=current_rate, step=10.0, format="%.0f €",
-                                     key=f"whatif_{current_rate}")
-                new_months = logic.months_to_goal(total, goal["target"], new_rate)
-                saved_months = logic.months_saved(total, goal["target"], current_rate, new_rate)
-
-                if new_months is None:
-                    tone, text = "warning", "Mit 0 € pro Monat kommst du nicht ans Ziel."
-                else:
-                    when = f"im <b>{logic.target_month(new_months)}</b> am Ziel"
-                    if saved_months is None:  # bisher 0 € Sparrate
-                        tone, text = "success", f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}."
-                    elif saved_months > 0:
-                        word = "Monat" if saved_months == 1 else "Monate"
-                        tone, text = "success", (f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, "
-                                                 f"<b>{saved_months} {word} früher</b>. 🚀")
-                    elif saved_months < 0:
-                        word = "Monat" if saved_months == -1 else "Monate"
-                        tone, text = "warning", (f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, "
-                                                 f"{-saved_months} {word} später.")
-                    else:
-                        tone, text = "muted", f"Mit <b>{logic.format_eur(new_rate)}</b> pro Monat bist du {when}, wie bisher."
-                st.markdown(f'<div class="whatif" style="--tone: var(--color-{tone})">{text}</div>',
-                            unsafe_allow_html=True)
-
-                if new_rate != current_rate and st.button(f"✅ {logic.format_eur(new_rate)} als Sparrate übernehmen"):
-                    data.save_goal(goal["name"], goal["target"], new_rate)
-                    st.session_state["flash"] = f"Neue Sparrate: {logic.format_eur(new_rate)} pro Monat"
-                    st.rerun()
+            if new_rate != current_rate and st.button(f"✅ {logic.format_eur(new_rate)} als Sparrate übernehmen"):
+                data.save_goal(goal["name"], goal["target"], new_rate)
+                st.session_state["flash"] = f"Neue Sparrate: {logic.format_eur(new_rate)} pro Monat"
+                st.rerun()
 
 
 # ---------------------------------------------------------------------------
