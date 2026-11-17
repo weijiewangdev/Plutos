@@ -119,6 +119,18 @@ steht für einen Teil deines Vermögens:
 - Ein Klick auf ein Möbelstück (oder die Legende darunter) öffnet einen Dialog mit den
   Einträgen darin und einem Formular, das nur die passenden Kategorien anbietet
 - Nachts (dunkle Variante) stehen Mond und Sterne im Fenster, tagsüber Sonne und Wolke
+- **Das Zimmer wächst mit deinem Level.** Auf Level 1 ist es noch kahl, jedes weitere Level
+  bringt etwas dazu. Unter dem Bild steht, was als Nächstes kommt und wie viel noch fehlt;
+  beim Aufstieg feiert die App das neue Teil mit („Neu in deinem Zimmer: ✨ Lichterkette“)
+
+  | Level | Neu im Zimmer |
+  |---|---|
+  | 2 | 🖼️ Kurs-Poster |
+  | 3 | 🪴 Zimmerpflanze |
+  | 4 | 🧶 Teppich |
+  | 5 | ✨ Lichterkette (blinkt) |
+  | 6 | 🏙️ Skyline im Fenster, nachts mit erleuchteten Fenstern |
+  | 7 | 👑 Kronleuchter und eine Krone für deine Figur |
 - Die Grafik ist selbst gezeichnet: eine SVG aus kleinen Rechtecken, eingebunden über die
   offizielle Komponenten-API `st.components.v2` (`home_scene.py`). Die Möbel sind echte
   Buttons, also auch per Tastatur erreichbar
@@ -356,7 +368,7 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
+| `logic.py` | Reine Rechenlogik: Vermögen, Möbel und Einrichtung pro Level im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
 | `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung; `Database` bindet alles an eine Datei |
 | `home_scene.py` | Das Pixel-Zimmer auf der Startseite: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |

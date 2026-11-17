@@ -240,6 +240,20 @@ Möbelstück liegt ein unsichtbarer `<button>`, damit man es auch mit der Tastat
 Welche Kategorien in welches Möbelstück gehören, steht nicht in der Grafik, sondern in
 `logic.ROOMS` und wird mit `logic.room_totals` berechnet. Dafür gibt es Tests.
 
+**Das Zimmer wächst mit dem Level.** Jedes Deko-Teil in der SVG hat ein Attribut wie
+`data-min-level="5"`. Python schickt das aktuelle Level mit `data`, und das JavaScript blendet
+jedes Teil ein, dessen Mindestlevel erreicht ist:
+
+```javascript
+for (const el of root.querySelectorAll("[data-min-level]")) {
+    el.style.display = data.level >= Number(el.dataset.minLevel) ? "" : "none";
+}
+```
+
+Welche Teile es gibt, steht in `logic.ROOM_UPGRADES`. Daraus berechnen `room_upgrades`
+(was ist da, was kommt als Nächstes) und `new_room_upgrades` (was ist beim Aufstieg neu,
+für die Feier) die Texte. Ein Test prüft, dass jedes Level ab 2 genau ein Teil bringt.
+
 **Für Java-Leute:** Das ist wie ein Event-Listener in Swing. Die Komponente feuert ein Event,
 Python reagiert darauf. Nur dass „reagieren“ in Streamlit heißt: das Skript läuft neu und
 fragt den Wert ab.

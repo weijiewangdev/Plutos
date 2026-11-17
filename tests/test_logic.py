@@ -277,3 +277,18 @@ def test_month_start():
     assert logic.month_start(date(2026, 11, 17), 2) == date(2027, 1, 1)
     assert logic.month_start(date(2026, 1, 5), -1) == date(2025, 12, 1)
     assert logic.month_start(date(2026, 3, 31), 0) == date(2026, 3, 1)
+
+
+def test_room_upgrades():
+    assert logic.room_upgrades(1) == {"unlocked": [], "next": (2, "🖼️", "Kurs-Poster")}
+    four = logic.room_upgrades(4)
+    assert [u[0] for u in four["unlocked"]] == [2, 3, 4] and four["next"][0] == 5
+    assert logic.room_upgrades(7)["next"] is None
+    # jedes Level ab 2 bringt genau ein Teil, und es gibt so viele Level wie in LEVELS
+    assert [u[0] for u in logic.ROOM_UPGRADES] == list(range(2, len(logic.LEVELS) + 1))
+
+
+def test_new_room_upgrades():
+    assert [u[2] for u in logic.new_room_upgrades(2, 4)] == ["Zimmerpflanze", "Teppich"]
+    assert logic.new_room_upgrades(4, 4) == []
+    assert logic.new_room_upgrades(5, 3) == []   # Abstieg feiert nichts

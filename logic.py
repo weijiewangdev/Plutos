@@ -38,6 +38,34 @@ ROOMS = {
                "example": "z. B. VW Golf, Bj. 2018"},
 }
 
+# Das Zimmer wächst mit: Ab welchem Level welche Einrichtung dazukommt (Level, Emoji, Name).
+# Level 1 ist das leere Zimmer mit den Möbeln. home_scene.py zeichnet jedes Teil mit
+# data-min-level, das JavaScript blendet es ab diesem Level ein.
+ROOM_UPGRADES = [
+    (2, "🖼️", "Kurs-Poster"),
+    (3, "🪴", "Zimmerpflanze"),
+    (4, "🧶", "Teppich"),
+    (5, "✨", "Lichterkette"),
+    (6, "🏙️", "Skyline-Blick"),
+    (7, "👑", "Kronleuchter und Krone"),
+]
+
+
+def room_upgrades(level_number):
+    """Was im Zimmer schon freigeschaltet ist und was als Nächstes kommt.
+
+    Ergebnis: {"unlocked": [...], "next": (Level, Emoji, Name) oder None, wenn alles da ist}
+    """
+    unlocked = [u for u in ROOM_UPGRADES if u[0] <= level_number]
+    upcoming = [u for u in ROOM_UPGRADES if u[0] > level_number]
+    return {"unlocked": unlocked, "next": upcoming[0] if upcoming else None}
+
+
+def new_room_upgrades(old_level, new_level):
+    """Einrichtung, die beim Aufstieg von old_level auf new_level neu dazukommt (zum Feiern)."""
+    return [u for u in ROOM_UPGRADES if old_level < u[0] <= new_level]
+
+
 # Arten von Schulden -> Emoji
 DEBT_CATEGORIES = {
     "Kredit": "🏦",

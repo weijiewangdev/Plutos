@@ -617,6 +617,9 @@ if seen is None or new_achievements["level"] or new_achievements["badges"]:
 celebration_lines = []
 if new_achievements["level"]:
     celebration_lines.append(f"Level {level['number']} erreicht: {level['emoji']} {level['name']}!")
+    # Was dabei neu ins Zimmer kommt (vom zuletzt gefeierten Level bis jetzt)
+    for _, emoji, name in logic.new_room_upgrades(seen["level"] if seen else 1, level["number"]):
+        celebration_lines.append(f"Neu in deinem Zimmer: {emoji} {name}")
 for badge in badges:
     if badge["key"] in new_achievements["badges"]:
         celebration_lines.append(f"Neues Abzeichen: {badge['emoji']} {badge['title']}")
@@ -684,9 +687,18 @@ with tab_home:
 
     # --- Pixel-Zimmer: dein Vermögen als Möbel (Idee aus dem ursprünglichen Konzept) ---
     st.markdown("#### 🏠 Dein Zimmer")
-    clicked_room = home_scene.home_scene(assets, theme_mode)
+    clicked_room = home_scene.home_scene(assets, theme_mode, level["number"])
     if clicked_room:
         room_dialog(clicked_room)
+    # Das Zimmer wächst mit dem Level: Was kommt als Nächstes dazu?
+    upgrades = logic.room_upgrades(level["number"])
+    if upgrades["next"]:
+        next_level, next_emoji, next_name = upgrades["next"]
+        missing = logic.LEVELS[next_level - 1][0] - total  # Schwelle des Levels minus Nettovermögen
+        st.caption(f"🔓 Level {next_level} bringt neu ins Zimmer: {next_emoji} **{next_name}** "
+                   f"(noch {logic.format_eur(missing)})")
+    else:
+        st.caption("👑 Dein Zimmer ist komplett eingerichtet. Alles freigeschaltet!")
 
     # Vier Karten darunter
     category_count = len(logic.totals_by_category(assets))

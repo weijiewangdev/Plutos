@@ -50,10 +50,32 @@ SVG = """
     <rect x="75" y="89" width="1" height="7"/><rect x="135" y="89" width="1" height="7"/>
     <rect x="45" y="97" width="1" height="7"/><rect x="105" y="97" width="1" height="7"/>
   </g>
-  <!-- Teppich -->
-  <rect class="rug" x="70" y="88" width="34" height="8"/>
-  <rect class="rug-line" x="72" y="90" width="30" height="1"/>
-  <rect class="rug-line" x="72" y="93" width="30" height="1"/>
+  <!-- Ab hier: Einrichtung, die mit dem Level dazukommt (data-min-level, siehe logic.ROOM_UPGRADES) -->
+  <!-- Level 4: Teppich -->
+  <g data-min-level="4">
+    <rect class="rug" x="70" y="88" width="34" height="8"/>
+    <rect class="rug-line" x="72" y="90" width="30" height="1"/>
+    <rect class="rug-line" x="72" y="93" width="30" height="1"/>
+  </g>
+  <!-- Level 5: Lichterkette unter der Decke -->
+  <g data-min-level="5">
+    <rect fill="#475569" x="40" y="7" width="120" height="1"/>
+    <g class="bulbs">
+      <rect class="bulb b1" x="44" y="8" width="2" height="2"/><rect class="bulb b2" x="54" y="8" width="2" height="2"/>
+      <rect class="bulb b3" x="64" y="8" width="2" height="2"/><rect class="bulb b1" x="74" y="8" width="2" height="2"/>
+      <rect class="bulb b2" x="134" y="8" width="2" height="2"/><rect class="bulb b3" x="144" y="8" width="2" height="2"/>
+      <rect class="bulb b1" x="154" y="8" width="2" height="2"/>
+    </g>
+  </g>
+  <!-- Level 7: Kronleuchter -->
+  <g data-min-level="7">
+    <rect fill="#B45309" x="86" y="0" width="1" height="6"/>
+    <rect fill="#F59E0B" x="81" y="6" width="11" height="2"/>
+    <rect fill="#F59E0B" x="80" y="4" width="1" height="3"/><rect fill="#F59E0B" x="92" y="4" width="1" height="3"/>
+    <rect class="flame" x="80" y="2" width="1" height="2"/><rect class="flame" x="86" y="4" width="1" height="2"/>
+    <rect class="flame" x="92" y="2" width="1" height="2"/>
+    <rect fill="#FDE68A" x="84" y="8" width="5" height="1"/>
+  </g>
 
   <!-- Fenster: nachts Mond und Sterne, tagsüber Sonne und Wolke -->
   <rect fill="#7A4E25" x="98" y="9" width="30" height="27"/>
@@ -68,11 +90,25 @@ SVG = """
     <rect fill="#FCD34D" x="117" y="13" width="5" height="5"/>
     <rect fill="#FFFFFF" x="102" y="26" width="8" height="3"/><rect fill="#FFFFFF" x="104" y="24" width="4" height="2"/>
   </g>
+  <!-- Level 6: Skyline im Fenster (nachts mit erleuchteten Fenstern) -->
+  <g data-min-level="6">
+    <g class="skyline">
+      <rect x="100" y="27" width="5" height="7"/><rect x="105" y="23" width="4" height="11"/>
+      <rect x="109" y="29" width="3" height="5"/><rect x="114" y="25" width="5" height="9"/>
+      <rect x="119" y="20" width="4" height="14"/><rect x="123" y="28" width="3" height="6"/>
+    </g>
+    <g class="night" fill="#FDE68A">
+      <rect x="106" y="25" width="1" height="1"/><rect x="107" y="29" width="1" height="1"/>
+      <rect x="115" y="27" width="1" height="1"/><rect x="120" y="22" width="1" height="1"/>
+      <rect x="121" y="27" width="1" height="1"/><rect x="101" y="30" width="1" height="1"/>
+    </g>
+  </g>
   <rect fill="#7A4E25" x="112" y="11" width="2" height="23"/>
   <rect fill="#7A4E25" x="100" y="22" width="26" height="2"/>
   <rect fill="#A0693A" x="96" y="35" width="34" height="2"/>
 
-  <!-- Poster mit Kurve -->
+  <!-- Level 2: Poster mit Kurve -->
+  <g data-min-level="2">
   <rect fill="#5C3A1A" x="139" y="12" width="18" height="15"/>
   <rect fill="#F8FAFC" x="140" y="13" width="16" height="13"/>
   <g fill="#22C55E">
@@ -80,6 +116,19 @@ SVG = """
     <rect x="145" y="20" width="2" height="1"/><rect x="147" y="21" width="2" height="1"/>
     <rect x="149" y="18" width="2" height="1"/><rect x="151" y="16" width="2" height="1"/>
     <rect x="153" y="14" width="2" height="1"/>
+  </g>
+  </g>
+
+  <!-- Level 3: Zimmerpflanze -->
+  <g data-min-level="3">
+    <rect fill="#15803D" x="57" y="66" width="2" height="13"/>
+    <rect fill="#16A34A" x="52" y="68" width="5" height="3"/><rect fill="#22C55E" x="52" y="68" width="2" height="1"/>
+    <rect fill="#16A34A" x="59" y="70" width="6" height="3"/><rect fill="#22C55E" x="63" y="70" width="2" height="1"/>
+    <rect fill="#16A34A" x="53" y="73" width="4" height="3"/>
+    <rect fill="#16A34A" x="59" y="63" width="4" height="4"/><rect fill="#22C55E" x="61" y="63" width="2" height="1"/>
+    <rect fill="#16A34A" x="54" y="62" width="3" height="4"/>
+    <rect fill="#EA580C" x="52" y="79" width="12" height="2"/>
+    <rect fill="#C2410C" x="53" y="81" width="10" height="7"/>
   </g>
 
   <!-- Kleiderschrank (Kleidung, Sneaker) -->
@@ -195,6 +244,12 @@ SVG = """
     <rect fill="#334155" x="81" y="79" width="11" height="7"/>
     <rect fill="#1E293B" x="86" y="81" width="1" height="5"/>
     <rect fill="#F8FAFC" x="80" y="86" width="6" height="2"/><rect fill="#F8FAFC" x="87" y="86" width="6" height="2"/>
+    <!-- Level 7: Krone -->
+    <g data-min-level="7" fill="#F59E0B">
+      <rect x="82" y="55" width="9" height="2"/>
+      <rect x="82" y="53" width="1" height="2"/><rect x="86" y="52" width="1" height="3"/><rect x="90" y="53" width="1" height="2"/>
+      <rect fill="#EF4444" x="86" y="55" width="1" height="1"/>
+    </g>
   </g>
 </svg>
 """
@@ -248,6 +303,10 @@ CSS = """
 .screen { fill: #0F172A; }
 .chart rect { fill: var(--color-success); }
 .rgb { fill: var(--color-accent); }
+.skyline rect { fill: #3F3C8C; }
+.home[data-mode="light"] .skyline rect { fill: #94A3B8; }
+.bulb.b1 { fill: #FDE68A; } .bulb.b2 { fill: var(--color-accent); } .bulb.b3 { fill: var(--color-info); }
+.flame { fill: #FDE68A; }
 .shirt { fill: var(--color-primary); } .shirt-dark { fill: var(--color-primary-strong); }
 
 /* Leere Möbel: blass und ohne Inhalt. So sieht man, wo noch etwas fehlt. */
@@ -308,11 +367,13 @@ CSS = """
 .hero-char { animation: bob 2.4s ease-in-out infinite; }
 .sparkle { animation: blink 1.6s steps(2) infinite; }
 .sparkle.s2 { animation-delay: .8s; }
+.bulb { animation: blink 2.4s steps(2) infinite; }
+.bulb.b2 { animation-delay: .8s; } .bulb.b3 { animation-delay: 1.6s; }
 @keyframes bob { 50% { transform: translateY(-1px); } }
 @keyframes float { 50% { transform: translate(-50%, calc(-100% - 3px)); } }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-    .hero-char, .sparkle, .bubble { animation: none; }
+    .hero-char, .sparkle, .bubble, .bulb { animation: none; }
 }
 
 /* Legende unter dem Bild: dieselben Möbel als Liste mit Beträgen, gut lesbar auch am Handy */
@@ -348,6 +409,10 @@ JS = """
 export default function ({ parentElement, data, setTriggerValue }) {
     const root = parentElement.querySelector(".home");
     root.dataset.mode = data.mode;
+    // Einrichtung je nach Level ein- oder ausblenden
+    for (const el of root.querySelectorAll("[data-min-level]")) {
+        el.style.display = data.level >= Number(el.dataset.minLevel) ? "" : "none";
+    }
     // Die neueste Funktion merken; die Klick-Handler unten werden nur einmal angelegt.
     root._send = setTriggerValue;
 
@@ -396,7 +461,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
 _component = st.components.v2.component("home_scene", html=HTML, css=CSS, js=JS)
 
 
-def home_scene(assets, theme_mode, key="home_scene"):
+def home_scene(assets, theme_mode, level_number, key="home_scene"):
     """Zeigt das Zimmer und gibt den Schlüssel des angeklickten Möbelstücks zurück (sonst None).
 
     Den Wert gibt es nur in dem einen Durchlauf direkt nach dem Klick (ein "Trigger"),
@@ -411,6 +476,6 @@ def home_scene(assets, theme_mode, key="home_scene"):
         }
         for room_key, room in logic.ROOMS.items()
     }
-    result = _component(data={"mode": theme_mode, "rooms": rooms}, key=key,
+    result = _component(data={"mode": theme_mode, "rooms": rooms, "level": level_number}, key=key,
                         on_room_change=lambda: None)
     return result.room
