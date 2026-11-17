@@ -37,7 +37,7 @@ Aufgenommen mit den Beispieldaten aus dem Demo-Modus.
   - ein Satz wie „Bei deiner Sparrate von 250,00 € erreichst du dein Ziel im Mai 2029.“
   - **„Was wäre, wenn …“-Regler:** Sparrate verschieben und sofort sehen, wie viele Monate
     du früher (oder später) am Ziel bist; mit einem Klick als neue Sparrate übernehmen
-- **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 6 Abzeichen
+- **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 7 Abzeichen
 - **Lokale Speicherung** in einer SQLite-Datei (`finanzen.db`)
 
 ## Erster Start: Onboarding und leere Zustände
@@ -62,7 +62,8 @@ Tab Vermögen (der Button öffnet ein Fenster zum Anlegen), „Noch kein Sparzie
 
 In der Seitenleiste schaltet **🎬 Demo-Modus** realistische Beispieldaten ein: neun
 Vermögenswerte in acht Kategorien (vom ETF-Sparplan bis zur Jeansjacke), ein Autokredit und
-ein Ratenkauf, ein Sparziel bei 70 %, Level 4 und 5 von 6 Abzeichen. Seit gestern gibt es
+ein Ratenkauf, ein Sparziel bei 70 %, ein Sparbuch über sechs Monate mit einer Serie von
+5 Monaten, Level 4 und 6 von 7 Abzeichen. Seit gestern gibt es
 ein kleines Plus, damit auch die Veränderung im Kopfbereich etwas zeigt.
 
 - Die Beispieldaten liegen in einer **eigenen Datei `demo.db`**. Deine echten Daten in
@@ -131,6 +132,27 @@ Danach folgt die Gamification:
 Für die Veränderung speichert die App einmal pro Tag den Stand des Nettovermögens
 (Tabelle `net_worth_history`). Am ersten Tag gibt es noch keinen Vergleichswert.
 Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
+
+## Sparen: Sparbuch, Monatsbalken und Serie
+
+Der Tab **🐷 Sparen** macht aus dem Vermögens-Stand ein aktives Sparen: Du trägst ein,
+wann Geld dazukommt oder rausgeht.
+
+![Sparbuch mit Monatskarte, Serie und Diagramm der letzten 6 Monate](docs/screenshots/sparen.jpg)
+
+- **Einträge** mit Betrag, Datum, Notiz und Richtung (💰 eingezahlt oder 💸 entnommen)
+- **Optional auf ein Konto buchen** (Bankkonto, Depot, Krypto): Dann ändert sich der Wert
+  dieses Vermögenswerts gleich mit. Eintrag und Kontobewegung passieren in **einer
+  Transaktion**; löscht man den Eintrag, wird die Buchung zurückgenommen
+- **Monatskarte:** was diesen Monat rein- und rausging und wie viel Prozent der Sparrate aus
+  dem Sparziel schon geschafft sind. Ist die Sparrate erreicht, gibt es eine eigene Meldung
+- **🔥 Serie:** wie viele Monate in Folge du im Plus warst. Der laufende Monat zählt, sobald
+  er im Plus ist; solange er läuft, reißt die Serie noch nicht. Die Serie steht auch in der
+  Kopfzeile, ab 3 Monaten gibt es das Abzeichen **Dranbleiber**
+- **Diagramm der letzten 6 Monate:** Einzahlungen nach oben, Entnahmen nach unten, die Linie
+  zeigt, was übrig blieb, gestrichelt die Sparrate
+- Die Rechnungen (`savings_by_month`, `saving_streak`) stehen in `logic.py` und sind getestet,
+  auch über den Jahreswechsel
 
 ## Funktionen (Etappe 2): KI-Finanzassistent
 
@@ -307,8 +329,8 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
-| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern; `Database` bindet alles an eine Datei |
+| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Sparbuch pro Monat und Serie, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
+| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung; `Database` bindet alles an eine Datei |
 | `home_scene.py` | Das Pixel-Zimmer auf der Startseite: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
 | `tests/` | Automatische Tests mit pytest |
@@ -369,7 +391,7 @@ Claude formuliert die Antwort mit genau diesen Zahlen
 
 ## Datenbank
 
-Fünf Tabellen in `finanzen.db`:
+Sechs Tabellen in `finanzen.db`:
 
 - `assets`: `id`, `name`, `category`, `value`, `created_at`
 - `debts`: `id`, `name`, `category`, `amount` (positiv gespeichert), `created_at`
@@ -377,6 +399,8 @@ Fünf Tabellen in `finanzen.db`:
 - `settings`: `key`, `value` (JSON), z. B. welche Erfolge schon gefeiert wurden und ob das
   Onboarding erledigt ist
 - `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`
+- `savings`: `id`, `day`, `amount` (positiv eingezahlt, negativ entnommen, nie 0), `note`,
+  `asset_id` (auf welches Konto gebucht, sonst leer)
 
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt
 die Schulden-Tabelle also automatisch dazu. Die Datei ist per `.gitignore` vom Repo

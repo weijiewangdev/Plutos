@@ -253,11 +253,17 @@ fragt den Wert ab.
 ```
 assets             debts              goal                net_worth_history    settings
 ─────────          ─────────          ─────────           ─────────────────    ─────────
-id                 id                 id (immer 1)        day (Primärschlüssel) key
-name               name               name                value                value (JSON)
-category           category           target
-value (≥ 0)        amount (≥ 0)       monthly_rate
-created_at         created_at
+id  ◄──────┐       id                 id (immer 1)        day (Primärschlüssel) key
+name       │       name               name                value                value (JSON)
+category   │       category           target
+value (≥ 0)│       amount (≥ 0)       monthly_rate
+created_at │       created_at
+           │
+           │       savings
+           │       ─────────
+           │       id, day, note
+           │       amount (≠ 0, + rein / − raus)
+           └────── asset_id (optional: auf welches Konto gebucht)
 ```
 
 | Tabelle | Inhalt | Besonderheit |
@@ -266,6 +272,7 @@ created_at         created_at
 | `debts` | Schulden | Betrag wird **positiv** gespeichert, abgezogen wird erst in `logic.net_worth` |
 | `goal` | Das Sparziel | `CHECK (id = 1)`: Es kann technisch nur **ein** Ziel geben |
 | `net_worth_history` | Ein Wert pro Tag | Daraus kommt „+250 € seit gestern“ |
+| `savings` | Sparbuch: Ein- und Auszahlungen | `asset_id` verweist auf ein Konto; `get_savings` holt dessen Namen per `LEFT JOIN` |
 | `settings` | Kleinkram als Schlüssel/Wert | z. B. ob das Onboarding erledigt ist, welche Abzeichen schon gefeiert wurden |
 
 `init_db()` legt die Tabellen mit `CREATE TABLE IF NOT EXISTS` an. Das läuft bei jedem
@@ -293,6 +300,21 @@ with _connect(db_path) as conn:
 `_connect` öffnet die Verbindung, speichert am Ende (`commit`) und schließt sie immer,
 auch bei einem Fehler. Geht mitten drin etwas schief, wird nichts gespeichert. So bleibt
 die Datenbank nie halb geändert.
+
+**Bonus: Zwei Änderungen in einer Transaktion (Sparbuch)**
+
+```python
+with _connect(db_path) as conn:
+    conn.execute("INSERT INTO savings (day, amount, note, asset_id) VALUES (?, ?, ?, ?)", ...)
+    if asset_id is not None:
+        conn.execute("UPDATE assets SET value = MAX(0, value + ?) WHERE id = ?", (amount, asset_id))
+```
+
+Bucht man eine Einzahlung auf das Tagesgeld, ändern sich zwei Tabellen. Beides steht im
+selben `with`-Block, also in derselben Transaktion: Entweder klappt beides, oder es wird gar
+nichts gespeichert. Ein Sparbuch-Eintrag ohne passende Kontobewegung kann es so nicht geben.
+`delete_saving` macht es genauso rückwärts. Im Gespräch heißt das Stichwort **Atomarität**
+(das A in ACID).
 
 **3. Die Klasse `Database`: eine Datenbank-Datei pro Durchlauf**
 
@@ -326,7 +348,9 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 | `goal_milestones(...)` | 25/50/75 % mit Betrag und „erreicht?“ | |
 | `months_saved(...)` | Wie viel früher man mit einer anderen Rate am Ziel ist | für den „Was wäre, wenn“-Regler |
 | `get_level(value)` | Level 1 bis 7 und Fortschritt zum nächsten | 21.110 € → Level 4 „Vermögens-Ninja“ |
-| `get_badges(...)` | Die 6 Abzeichen und ob sie freigeschaltet sind | |
+| `get_badges(...)` | Die 7 Abzeichen und ob sie freigeschaltet sind | |
+| `savings_by_month(savings)` | Sparbuch pro Monat: rein, raus, Saldo | +400 und −150 im Nov → Saldo 250 |
+| `saving_streak(savings, today)` | Monate in Folge im Plus | laufender Monat noch leer → zählt ab Vormonat |
 | `find_new_achievements(...)` | Was ist neu und muss gefeiert werden? | |
 | `format_eur(value)` | Deutsches Zahlenformat | 1234.5 → „1.234,50 €“ |
 

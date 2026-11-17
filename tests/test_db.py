@@ -97,3 +97,41 @@ def test_init_db_adds_debts_table_to_existing_database(tmp_path):
     db.init_db(path)
     assert db.get_debts(path) == []
     assert db.get_assets(path)[0]["name"] == "Giro"  # alte Daten bleiben erhalten
+
+
+def test_saving_without_account_leaves_assets_alone(db_path):
+    db.add_asset("Tagesgeld", "Bankkonto", 1000, db_path)
+    db.add_saving(date(2026, 11, 3), 200, "Gehalt", db_path=db_path)
+    db.add_saving(date(2026, 11, 10), -50, "Konzert", db_path=db_path)
+    savings = db.get_savings(db_path)
+    assert [(s["day"], s["amount"], s["asset_name"]) for s in savings] == [
+        (date(2026, 11, 10), -50.0, None), (date(2026, 11, 3), 200.0, None)]  # neueste zuerst
+    assert db.get_assets(db_path)[0]["value"] == 1000
+
+
+def test_booked_saving_moves_account_and_delete_reverts_it(db_path):
+    db.add_asset("Tagesgeld", "Bankkonto", 1000, db_path)
+    account = db.get_assets(db_path)[0]["id"]
+    db.add_saving(date(2026, 11, 3), 250, asset_id=account, db_path=db_path)
+    assert db.get_assets(db_path)[0]["value"] == 1250
+    saving = db.get_savings(db_path)[0]
+    assert saving["asset_name"] == "Tagesgeld"
+    db.delete_saving(saving["id"], db_path)
+    assert db.get_assets(db_path)[0]["value"] == 1000
+    assert db.get_savings(db_path) == []
+
+
+def test_saving_of_zero_is_rejected(db_path):
+    with pytest.raises(sqlite3.IntegrityError):
+        db.add_saving(date(2026, 11, 3), 0, db_path=db_path)
+
+
+def test_saving_survives_deleted_account(db_path):
+    db.add_asset("Tagesgeld", "Bankkonto", 1000, db_path)
+    account = db.get_assets(db_path)[0]["id"]
+    db.add_saving(date(2026, 11, 3), 100, asset_id=account, db_path=db_path)
+    db.delete_asset(account, db_path)
+    saving = db.get_savings(db_path)[0]
+    assert saving["asset_name"] is None
+    db.delete_saving(saving["id"], db_path)  # darf nicht abstürzen
+    assert db.get_savings(db_path) == []

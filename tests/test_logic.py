@@ -168,3 +168,51 @@ def test_room_totals():
     assert totals["schrank"] == {"total": 300.0, "count": 1}
     assert totals["garage"] == {"total": 0, "count": 0}
     assert sum(r["total"] for r in totals.values()) == logic.total_assets(ASSETS)
+
+
+def saving(day, amount):
+    return {"day": day, "amount": amount}
+
+
+def test_month_helpers():
+    assert logic.month_key(date(2026, 3, 9)) == "2026-03"
+    assert logic.previous_month("2026-01") == "2025-12"
+    assert logic.last_months(date(2026, 2, 15), 3) == ["2025-12", "2026-01", "2026-02"]
+
+
+def test_savings_by_month_splits_in_and_out():
+    months = logic.savings_by_month([
+        saving(date(2026, 11, 1), 400), saving(date(2026, 11, 20), -150), saving(date(2026, 10, 5), 100)])
+    assert months["2026-11"] == {"in": 400, "out": 150, "net": 250}
+    assert months["2026-10"] == {"in": 100, "out": 0, "net": 100}
+
+
+def test_streak_counts_months_in_a_row():
+    today = date(2026, 11, 17)
+    entries = [saving(date(2026, 11, 2), 50), saving(date(2026, 10, 2), 50),
+               saving(date(2026, 9, 2), 50), saving(date(2026, 7, 2), 50)]  # August fehlt
+    assert logic.saving_streak(entries, today) == {"months": 3, "this_month": True}
+
+
+def test_streak_not_broken_while_month_is_running():
+    today = date(2026, 11, 3)
+    entries = [saving(date(2026, 10, 2), 50), saving(date(2026, 9, 2), 50)]
+    assert logic.saving_streak(entries, today) == {"months": 2, "this_month": False}
+
+
+def test_month_in_minus_breaks_streak():
+    today = date(2026, 11, 17)
+    entries = [saving(date(2026, 11, 2), 50), saving(date(2026, 10, 2), 50),
+               saving(date(2026, 10, 9), -80), saving(date(2026, 9, 2), 50)]
+    assert logic.saving_streak(entries, today)["months"] == 1
+    assert logic.saving_streak([], today) == {"months": 0, "this_month": False}
+
+
+def test_streak_badge():
+    keys = {b["key"] for b in logic.get_badges([], [], None, streak_months=3) if b["unlocked"]}
+    assert "streak" in keys
+
+
+def test_month_label():
+    assert logic.month_label("2026-03") == "März 2026"
+    assert logic.month_label("2026-03", short=True) == "Mär"

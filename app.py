@@ -366,6 +366,50 @@ def edit_asset_dialog(asset):
             st.rerun()
 
 
+@st.dialog("Sparbuch")
+def saving_dialog():
+    """Eine Ein- oder Auszahlung erfassen. Optional wird sie gleich auf ein Konto gebucht."""
+    accounts = {a["id"]: a for a in assets if a["category"] in logic.SAVING_CATEGORIES}
+    with st.form("saving_form"):
+        kind = st.radio("Was ist passiert?", ["💰 Eingezahlt", "💸 Entnommen"], horizontal=True)
+        amount = st.number_input("Betrag (€)", min_value=0.0, step=10.0, format="%.2f")
+        day = st.date_input("Datum", value=today, max_value=today, format="DD.MM.YYYY")
+        note = st.text_input("Notiz (optional)", placeholder="z. B. Gehalt, Nebenjob, Geburtstag")
+        account_id = st.selectbox(
+            "Auch auf ein Konto buchen?", [None, *accounts],
+            format_func=lambda i: "Nein, nur ins Sparbuch" if i is None
+            else f"{logic.CATEGORIES[accounts[i]['category']]} {accounts[i]['name']}",
+            help="Dann ändert sich der Wert dieses Eintrags im Vermögen gleich mit.",
+        )
+        submitted = st.form_submit_button("💾 Eintragen", type="primary", width="stretch")
+    if not submitted:
+        return
+    signed = amount if kind.startswith("💰") else -amount
+    if amount <= 0:
+        st.error("Bitte gib einen Betrag über 0 ein.")
+    elif account_id is not None and signed < 0 and amount > accounts[account_id]["value"]:
+        st.error(f"Auf {accounts[account_id]['name']} sind nur "
+                 f"{logic.format_eur(accounts[account_id]['value'])}.")
+    else:
+        data.add_saving(day, signed, note.strip(), account_id)
+        # Hat dieser Eintrag etwas Besonderes geschafft? Dann gibt es eine eigene Meldung.
+        new_savings = data.get_savings()
+        new_streak = logic.saving_streak(new_savings, today)
+        this_key = logic.month_key(today)
+        net_before = logic.savings_by_month(savings).get(this_key, {"net": 0})["net"]
+        net_after = logic.savings_by_month(new_savings).get(this_key, {"net": 0})["net"]
+        rate = goal["monthly_rate"] if goal else 0
+        if new_streak["months"] > streak["months"]:
+            st.session_state["flash"] = f"🔥 Serie: {new_streak['months']} Monate in Folge gespart!"
+        elif rate > 0 and net_before < rate <= net_after:
+            st.session_state["flash"] = "🎉 Sparrate für diesen Monat geschafft!"
+        elif signed > 0:
+            st.session_state["flash"] = f"💰 {logic.format_eur(signed)} gespart! +XP"
+        else:
+            st.session_state["flash"] = f"💸 {logic.format_eur(amount)} entnommen"
+        st.rerun()
+
+
 @st.dialog("Wirklich löschen?")
 def confirm_delete_dialog(label, delete_function, entry_id):
     """Fragt einmal nach, bevor ein Eintrag endgültig gelöscht wird."""
@@ -436,10 +480,12 @@ assets_total = logic.total_assets(assets)  # nur Vermögenswerte, für Diagramm 
 debts_total = logic.total_debts(debts)
 total = logic.net_worth(assets, debts)     # Vermögen minus Schulden, für alles andere
 level = logic.get_level(total)
-badges = logic.get_badges(assets, debts, goal)
+today = date.today()
+savings = data.get_savings()                     # Sparbuch: Ein- und Auszahlungen
+streak = logic.saving_streak(savings, today)     # Monate in Folge gespart
+badges = logic.get_badges(assets, debts, goal, streak["months"])
 
 # Verlauf: heutigen Stand festhalten (ein Wert pro Tag) und den letzten Stand davor holen.
-today = date.today()
 if assets or debts:
     data.save_snapshot(today, total)
 previous_snapshot = data.get_last_snapshot_before(today)
@@ -576,13 +622,14 @@ st.markdown(
     f'<div class="topbar"><span class="brand">🚀 LevelUp Finanzen</span>'
     f'<span class="chips"><span class="chip">{level["emoji"]} Level {level["number"]} · {level["name"]}</span>'
     f'<span class="chip">🏅 {unlocked} / {len(badges)} Abzeichen</span>'
+    + (f'<span class="chip">🔥 {streak["months"]} Mon. Serie</span>' if streak["months"] else "")
     + ('<span class="chip demo">🎬 Demo-Daten</span>' if demo_mode else "")
     + '</span></div>',
     unsafe_allow_html=True,
 )
 
-tab_home, tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
-    ["🏠 Übersicht", "💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "🤖 Assistent"]
+tab_home, tab_savings, tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
+    ["🏠 Übersicht", "🐷 Sparen", "💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "🤖 Assistent"]
 )
 
 # ---------------------------------------------------------------------------
@@ -716,6 +763,107 @@ with tab_home:
         tiles.append(f'<div class="{classes}">{extra}<div class="icon">{badge["emoji"]}</div>'
                      f'<div class="title">{badge["title"]}</div><div class="desc">{text}</div></div>')
     st.markdown(f'<div class="badge-grid">{"".join(tiles)}</div>', unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# Tab: Sparen (Sparbuch mit Monatsbalken und Serie)
+# ---------------------------------------------------------------------------
+with tab_savings:
+    if section_header("🐷 Dein Sparbuch", "➕ Eintrag" if savings else None, key="add_saving"):
+        saving_dialog()
+
+    if not savings:
+        if empty_state("🐷", "Noch nichts gespart",
+                       "Trag ein, wann du Geld zur Seite legst. Jeder Monat im Plus "
+                       "verlängert deine Serie 🔥, ab 3 Monaten gibt es ein Abzeichen.",
+                       "💰 Erste Einzahlung eintragen", key="empty_savings"):
+            saving_dialog()
+    else:
+        by_month = logic.savings_by_month(savings)
+        no_flow = {"in": 0.0, "out": 0.0, "net": 0.0}
+        this_key = logic.month_key(today)
+        this = by_month.get(this_key, no_flow)
+        flow = (f"↑ {logic.format_eur(this['in'])} rein · ↓ {logic.format_eur(this['out'])} raus"
+                .replace(" €", "&nbsp;€"))
+
+        # Karte 1: dieser Monat, mit Balken bis zur Sparrate aus dem Sparziel
+        if goal and goal["monthly_rate"] > 0:
+            rate_share = min(max(this["net"], 0) / goal["monthly_rate"], 1)
+            # &nbsp; (geschütztes Leerzeichen): "€" rutscht nie allein in die nächste Zeile
+            rate_text = logic.format_eur(goal["monthly_rate"]).replace(" ", "&nbsp;")
+            month_info = f"{flow}<br>{rate_share:.0%} deiner Sparrate von {rate_text}"
+            month_extra = bar_html(rate_share)
+        else:
+            month_info = f"{flow}<br>Mit einem Sparziel siehst du hier deine Sparrate."
+            month_extra = ""
+        sign = "−" if this["net"] < 0 else "+" if this["net"] > 0 else ""
+        month_card = stat_card_html("📅", logic.month_label(this_key),
+                                    f"{sign}{logic.format_eur(abs(this['net']))}", month_info,
+                                    "success" if this["net"] >= 0 else "danger", month_extra)
+
+        # Karte 2: die Serie
+        if streak["this_month"]:
+            streak_info = "Dieser Monat zählt schon ✓"
+        elif streak["months"]:
+            streak_info = "Spar diesen Monat noch etwas, sonst reißt die Serie."
+        else:
+            streak_info = "Spar diesen Monat etwas, dann startet deine Serie."
+        streak_value = "1 Monat" if streak["months"] == 1 else f"{streak['months']} Monate"
+        streak_card = stat_card_html("🔥", "Serie", streak_value, streak_info, "warning")
+
+        # Karte 3: insgesamt
+        net_all = sum(m["net"] for m in by_month.values())
+        total_card = stat_card_html(
+            "🐷", "Insgesamt gespart", f"{'−' if net_all < 0 else ''}{logic.format_eur(abs(net_all))}",
+            f"seit {logic.month_label(min(by_month))} · {len(savings)} Einträge", "primary")
+        st.markdown(f'<div class="stat-grid three">{month_card}{streak_card}{total_card}</div>',
+                    unsafe_allow_html=True)
+
+        # Diagramm der letzten 6 Monate: Einzahlungen nach oben, Entnahmen nach unten,
+        # die Linie zeigt, was unterm Strich übrig blieb.
+        months = logic.last_months(today, 6)
+        values = [by_month.get(m, no_flow) for m in months]
+        labels = [logic.month_label(m, short=True) for m in months]
+        fig = go.Figure([
+            go.Bar(x=labels, y=[v["in"] for v in values], name="Eingezahlt",
+                   marker_color=palette["success"], hovertemplate="%{x}: +%{y:,.2f} €<extra></extra>"),
+            go.Bar(x=labels, y=[-v["out"] for v in values], name="Entnommen",
+                   marker_color=palette["danger"], hovertemplate="%{x}: %{y:,.2f} €<extra></extra>"),
+            go.Scatter(x=labels, y=[v["net"] for v in values], name="Gespart", mode="lines+markers",
+                       line=dict(color=palette["primary"], width=3), marker=dict(size=8),
+                       hovertemplate="%{x}: gespart %{y:,.2f} €<extra></extra>"),
+        ])
+        if goal and goal["monthly_rate"] > 0:
+            fig.add_hline(y=goal["monthly_rate"], line_dash="dot", line_color=palette["muted"],
+                          annotation_text="Sparrate", annotation_position="top left")
+        fig.update_layout(
+            barmode="relative",  # Entnahmen hängen unter der Nulllinie
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(color=palette["text"], family=theme.FONT_FAMILY),
+            margin=dict(t=10, b=10, l=10, r=10), height=280,
+            legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0),  # über dem Diagramm
+            yaxis=dict(gridcolor=palette["border"], zerolinecolor=palette["muted"], ticksuffix=" €"),
+            separators=",.",  # deutsches Zahlenformat
+        )
+        st.subheader("Die letzten 6 Monate", anchor=False)
+        st.plotly_chart(fig, width="stretch")
+
+        st.subheader("Alle Einträge", anchor=False)
+        for entry in savings:
+            incoming = entry["amount"] > 0
+            label = entry["note"] or ("Einzahlung" if incoming else "Entnahme")
+            where = logic.format_day(entry["day"])
+            if entry["asset_name"]:
+                where += f" · auf {html.escape(entry['asset_name'])}"
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
+                st.markdown(
+                    entry_card_html("💰" if incoming else "💸",
+                                    palette["success"] if incoming else palette["danger"], label, where,
+                                    f"{'+' if incoming else '−'} {logic.format_eur(abs(entry['amount']))}"),
+                    unsafe_allow_html=True, width="stretch",
+                )
+                if st.button("🗑️", key=f"del_saving_{entry['id']}", help="Löschen"):
+                    hint = " (die Buchung auf dem Konto wird zurückgenommen)" if entry["asset_name"] else ""
+                    confirm_delete_dialog(f"{label}{hint}", data.delete_saving, entry["id"])
 
 # ---------------------------------------------------------------------------
 # Tab 1: Vermögen erfassen und anzeigen

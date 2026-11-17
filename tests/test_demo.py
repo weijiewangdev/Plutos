@@ -20,6 +20,11 @@ def test_demo_data_is_realistic(tmp_path):
     assert db.get_setting("onboarding_done", db_path=path) is True
     # Gestern war es etwas weniger, damit das Dashboard eine Veränderung zeigt
     assert db.get_last_snapshot_before(date(2026, 11, 5), path) is not None
+    # Sparbuch mit Serie, auch über einen Jahreswechsel hinweg (Januar: 5 Monate zurück = August)
+    assert logic.saving_streak(db.get_savings(path), date(2026, 11, 5)) == {"months": 5, "this_month": True}
+    january = tmp_path / "january.db"
+    demo.build_demo_database(january, today=date(2027, 1, 20))
+    assert logic.saving_streak(db.get_savings(january), date(2027, 1, 20))["months"] == 5
 
 
 def test_demo_starts_fresh_every_time(tmp_path):

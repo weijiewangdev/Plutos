@@ -19,6 +19,9 @@ CATEGORIES = {
     "Auto": "🚗",
 }
 
+# Auf diese Arten von Vermögen kann man im Sparbuch Geld buchen (Konten, keine Sneaker oder Autos).
+SAVING_CATEGORIES = ["Bankkonto", "Depot", "Krypto"]
+
 # Das Pixel-Zimmer auf der Startseite: Jedes Möbelstück steht für einige Kategorien.
 # Klickt man es an, sieht man genau diese Vermögenswerte. Jede Kategorie gehört zu genau einem Möbelstück.
 # "example" ist der Beispielname im Eingabefeld, passend zum Möbelstück.
@@ -109,6 +112,72 @@ def room_totals(assets):
                 result[key]["total"] += asset["value"]
                 result[key]["count"] += 1
     return result
+
+
+def month_key(day):
+    """Der Monat eines Datums als Text, z. B. date(2026, 11, 17) -> "2026-11"."""
+    return f"{day.year:04d}-{day.month:02d}"
+
+
+def previous_month(key):
+    """Der Monat davor: "2026-01" -> "2025-12"."""
+    year, month = map(int, key.split("-"))
+    return f"{year - 1}-12" if month == 1 else f"{year:04d}-{month - 1:02d}"
+
+
+def last_months(today, count):
+    """Die letzten `count` Monate bis einschließlich heute, der älteste zuerst."""
+    keys = [month_key(today)]
+    while len(keys) < count:
+        keys.append(previous_month(keys[-1]))
+    return keys[::-1]
+
+
+def month_label(key, short=False):
+    """ "2026-11" -> "November 2026", mit short=True -> "Nov" (für Diagramm-Achsen)."""
+    year, month = map(int, key.split("-"))
+    name = MONTH_NAMES[month - 1]
+    return name[:3] if short else f"{name} {year}"
+
+
+def savings_by_month(savings):
+    """Fasst das Sparbuch pro Monat zusammen.
+
+    Ergebnis z. B. {"2026-11": {"in": 450.0, "out": 200.0, "net": 250.0}}
+    "in" sind Einzahlungen, "out" Entnahmen (positiv angegeben), "net" ist in − out.
+    """
+    months = {}
+    for entry in savings:
+        month = months.setdefault(month_key(entry["day"]), {"in": 0.0, "out": 0.0, "net": 0.0})
+        if entry["amount"] > 0:
+            month["in"] += entry["amount"]
+        else:
+            month["out"] -= entry["amount"]
+        month["net"] += entry["amount"]
+    return months
+
+
+def saving_streak(savings, today):
+    """Wie viele Monate in Folge du etwas gespart hast (Saldo des Monats über 0).
+
+    Der laufende Monat zählt mit, sobald er im Plus ist. Ist er es (noch) nicht, ist die
+    Serie nicht gerissen: Der Monat läuft ja noch. Dann zählen wir ab dem Vormonat.
+    Ergebnis: {"months": Länge der Serie, "this_month": ob der laufende Monat schon zählt}
+    """
+    by_month = savings_by_month(savings)
+
+    def saved(key):
+        return by_month.get(key, {"net": 0})["net"] > 0
+
+    key = month_key(today)
+    this_month = saved(key)
+    if not this_month:
+        key = previous_month(key)
+    months = 0
+    while saved(key):
+        months += 1
+        key = previous_month(key)
+    return {"months": months, "this_month": this_month}
 
 
 def months_to_goal(current, target, monthly_rate):
@@ -235,7 +304,7 @@ def get_level(value):
     }
 
 
-def get_badges(assets, debts, goal):
+def get_badges(assets, debts, goal, streak_months=0):
     """Abzeichen, die man freischalten kann.
 
     Jedes Abzeichen ist ein dict mit:
@@ -263,6 +332,8 @@ def get_badges(assets, debts, goal):
               "Erreiche die Hälfte deines Sparziels.", progress >= 0.5),
         badge("goal_reached", "🏆", "Ziel erreicht", "Sparziel geschafft",
               "Erreiche dein Sparziel.", goal is not None and progress >= 1.0),
+        badge("streak", "🔥", "Dranbleiber", "3 Monate in Folge gespart",
+              "Spare 3 Monate hintereinander etwas (Tab „Sparen“).", streak_months >= 3),
     ]
 
 

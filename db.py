@@ -98,6 +98,20 @@ def init_db(db_path=None):
             )
             """
         )
+        # Sparbuch: jede Ein- oder Auszahlung eine Zeile. amount > 0 heißt eingezahlt,
+        # amount < 0 heißt entnommen. asset_id ist optional: Ist ein Konto angegeben,
+        # wurde der Betrag dort auch gebucht (siehe add_saving).
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS savings (
+                id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                day      TEXT    NOT NULL,          -- Datum als 'JJJJ-MM-TT'
+                amount   REAL    NOT NULL CHECK (amount <> 0),
+                note     TEXT    NOT NULL DEFAULT '',
+                asset_id INTEGER                    -- NULL: nicht auf ein Konto gebucht
+            )
+            """
+        )
         # Es gibt genau ein Sparziel. CHECK (id = 1) verhindert eine zweite Zeile.
         conn.execute(
             """
@@ -243,3 +257,50 @@ def get_goal(db_path=None):
             "SELECT name, target, monthly_rate FROM goal WHERE id = 1"
         ).fetchone()
     return dict(row) if row else None
+
+
+def add_saving(day, amount, note="", asset_id=None, db_path=None):
+    """Trägt eine Ein- (amount > 0) oder Auszahlung (amount < 0) ins Sparbuch ein.
+
+    Mit asset_id wird der Betrag zusätzlich auf diesen Vermögenswert gebucht (z. B. Tagesgeld).
+    Beides passiert in EINER Transaktion: Entweder klappt beides oder nichts.
+    So kann es nie einen Sparbuch-Eintrag ohne passende Kontobewegung geben.
+    """
+    with _connect(db_path) as conn:
+        conn.execute(
+            "INSERT INTO savings (day, amount, note, asset_id) VALUES (?, ?, ?, ?)",
+            (day.isoformat(), amount, note, asset_id),
+        )
+        if asset_id is not None:
+            # MAX(0, ...): Ein Vermögenswert kann nicht unter 0 fallen (siehe CHECK in assets).
+            conn.execute("UPDATE assets SET value = MAX(0, value + ?) WHERE id = ?", (amount, asset_id))
+
+
+def get_savings(db_path=None):
+    """Alle Sparbuch-Einträge, die neuesten zuerst, mit dem Namen des Kontos (falls gebucht).
+
+    LEFT JOIN: Einträge ohne Konto (oder deren Konto gelöscht wurde) sind trotzdem dabei,
+    asset_name ist dann None.
+    """
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT s.id, s.day, s.amount, s.note, s.asset_id, a.name AS asset_name
+            FROM savings s LEFT JOIN assets a ON a.id = s.asset_id
+            ORDER BY s.day DESC, s.id DESC
+            """
+        ).fetchall()
+    return [{**dict(row), "day": date.fromisoformat(row["day"])} for row in rows]
+
+
+def delete_saving(saving_id, db_path=None):
+    """Löscht einen Sparbuch-Eintrag. War er auf ein Konto gebucht, wird die Buchung dort
+    rückgängig gemacht (wieder in einer Transaktion)."""
+    with _connect(db_path) as conn:
+        row = conn.execute("SELECT amount, asset_id FROM savings WHERE id = ?", (saving_id,)).fetchone()
+        if row is None:
+            return
+        if row["asset_id"] is not None:
+            conn.execute("UPDATE assets SET value = MAX(0, value - ?) WHERE id = ?",
+                         (row["amount"], row["asset_id"]))
+        conn.execute("DELETE FROM savings WHERE id = ?", (saving_id,))
