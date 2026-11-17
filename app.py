@@ -16,6 +16,7 @@ import streamlit as st
 import assistant
 import db
 import demo
+import home_scene
 import logic
 import theme
 
@@ -186,13 +187,15 @@ def milestones_html(milestones, current, target):
     return f'<div class="milestones">{"".join(rows)}</div>'
 
 
-def asset_form_fields(asset=None):
+def asset_form_fields(asset=None, categories=None, placeholder="z. B. Jordan 1 Chicago"):
     """Die Eingabefelder für einen Vermögenswert, gebraucht im Tab, im Onboarding und in den Dialogen.
 
-    Mit `asset` sind die Felder vorausgefüllt (zum Bearbeiten). Muss innerhalb von st.form stehen.
+    Mit `asset` sind die Felder vorausgefüllt (zum Bearbeiten). Mit `categories` stehen nur diese
+    Kategorien zur Auswahl (z. B. im Kleiderschrank nur Kleidung und Sneaker).
+    Muss innerhalb von st.form stehen.
     """
-    categories = list(logic.CATEGORIES)
-    name = st.text_input("Name", value=asset["name"] if asset else "", placeholder="z. B. Jordan 1 Chicago")
+    categories = categories or list(logic.CATEGORIES)
+    name = st.text_input("Name", value=asset["name"] if asset else "", placeholder=placeholder)
     category = st.selectbox(
         "Kategorie", categories, index=categories.index(asset["category"]) if asset else 0,
         format_func=lambda c: f"{logic.CATEGORIES[c]} {c}",
@@ -276,6 +279,33 @@ def section_header(title, button_label=None, key=None):
 def add_asset_dialog():
     with st.form("add_asset_dialog_form"):
         fields = asset_form_fields()
+        submitted = st.form_submit_button("➕ Hinzufügen", type="primary", width="stretch")
+    if submitted and save_new_asset(*fields):
+        st.rerun()
+
+
+@st.dialog("Dein Zimmer")
+def room_dialog(room_key):
+    """Öffnet sich, wenn man im Pixel-Zimmer ein Möbelstück anklickt: zeigt, was drin ist,
+    und man kann direkt etwas Passendes hinzufügen."""
+    room = logic.ROOMS[room_key]
+    inside = [a for a in assets if a["category"] in room["categories"]]
+    st.subheader(f"{room['emoji']} {room['name']}", anchor=False)
+    kinds = " und ".join(room["categories"])
+    if inside:
+        st.caption(f"{kinds} · zusammen {logic.format_eur(sum(a['value'] for a in inside))}")
+        for asset in inside:
+            st.markdown(
+                entry_card_html(logic.CATEGORIES[asset["category"]], theme.CATEGORY_COLORS[asset["category"]],
+                                asset["name"], asset["category"], logic.format_eur(asset["value"])),
+                unsafe_allow_html=True,
+            )
+        st.caption("Bearbeiten und löschen kannst du Einträge im Tab Vermögen.")
+    else:
+        st.caption(f"Hier ist noch nichts drin. Hier landen: {kinds}.")
+
+    with st.form(f"room_form_{room_key}"):
+        fields = asset_form_fields(categories=room["categories"], placeholder=room["example"])
         submitted = st.form_submit_button("➕ Hinzufügen", type="primary", width="stretch")
     if submitted and save_new_asset(*fields):
         st.rerun()
@@ -593,6 +623,12 @@ with tab_home:
                        "Mit einem Ziel siehst du, wann du es bei deiner Sparrate erreichst.",
                        "🎯 Sparziel setzen", key="empty_home_goal"):
             goal_dialog()
+
+    # --- Pixel-Zimmer: dein Vermögen als Möbel (Idee aus dem ursprünglichen Konzept) ---
+    st.markdown("#### 🏠 Dein Zimmer")
+    clicked_room = home_scene.home_scene(assets, theme_mode)
+    if clicked_room:
+        room_dialog(clicked_room)
 
     # Vier Karten darunter
     category_count = len(logic.totals_by_category(assets))

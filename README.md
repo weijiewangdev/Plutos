@@ -8,6 +8,10 @@ Sparziel und steigst dabei Level auf und sammelst Abzeichen.
 
 Aufgenommen mit den Beispieldaten aus dem Demo-Modus.
 
+![Pixel-Zimmer: Kleiderschrank, Sammlerregal, Trading-PC, Schatztruhe und Garage mit Beträgen](docs/screenshots/zimmer.jpg)
+
+*Dein Zimmer: Jedes Möbelstück steht für einen Teil deines Vermögens. Ein Klick zeigt, was drin ist.*
+
 | Startseite | Level und Abzeichen |
 |---|---|
 | ![Dashboard mit Nettovermögen und Kennzahl-Karten](docs/screenshots/dashboard.jpg) | ![XP-Leiste, Level-Stufen und Abzeichen-Galerie](docs/screenshots/gamification.jpg) |
@@ -88,7 +92,30 @@ Der erste Tab **🏠 Übersicht** zeigt auf einen Blick:
 - Die Karten stehen auf dem Desktop zu viert nebeneinander, auf dem Tablet zu zweit und
   auf dem Handy untereinander (CSS-Raster mit festen Stufen in `styles/app.css`)
 
-Darunter folgt die Gamification:
+Darunter steht **🏠 Dein Zimmer**, ein Pixel-Art-Zimmer mit deiner Figur. Jedes Möbelstück
+steht für einen Teil deines Vermögens:
+
+| Möbelstück | Kategorien |
+|---|---|
+| 👕 Kleiderschrank | Kleidung, Sneaker |
+| 🃏 Sammlerregal | Sammelkarten, Collectibles |
+| 📈 Trading-PC | Depot, Krypto |
+| 🏦 Schatztruhe | Bankkonto |
+| 🚗 Garage | Auto |
+
+- Möbel ohne Einträge sind blass und leer; sobald du etwas einträgst, füllen sie sich
+  (Sneaker auf dem Schrank, Karten im Regal, Kurs auf dem Bildschirm, Münzen auf der Truhe,
+  Auto in der Garage)
+- Ein Klick auf ein Möbelstück (oder die Legende darunter) öffnet einen Dialog mit den
+  Einträgen darin und einem Formular, das nur die passenden Kategorien anbietet
+- Nachts (dunkle Variante) stehen Mond und Sterne im Fenster, tagsüber Sonne und Wolke
+- Die Grafik ist selbst gezeichnet: eine SVG aus kleinen Rechtecken, eingebunden über die
+  offizielle Komponenten-API `st.components.v2` (`home_scene.py`). Die Möbel sind echte
+  Buttons, also auch per Tastatur erreichbar
+- Welches Möbelstück welche Kategorien hält, steht in `logic.ROOMS`; ein Test prüft, dass
+  jede Kategorie genau einem Möbelstück gehört
+
+Danach folgt die Gamification:
 
 - **XP-Leiste** zum nächsten Level mit „noch X € bis Level Y“ und allen sieben Level als
   Stufen (erreicht, aktuell hervorgehoben, noch offen in Grau)
@@ -280,8 +307,9 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
+| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
 | `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern; `Database` bindet alles an eine Datei |
+| `home_scene.py` | Das Pixel-Zimmer auf der Startseite: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |

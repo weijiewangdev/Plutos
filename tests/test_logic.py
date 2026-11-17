@@ -153,3 +153,18 @@ def test_level_drop_and_rise_is_not_celebrated_twice():
     seen = {"level": 3, "badges": set()}   # Rekord war Level 3
     assert logic.find_new_achievements(2, [], seen)["level"] is None  # durch Schulden gefallen
     assert logic.find_new_achievements(3, [], seen)["level"] is None  # wieder auf 3: kein neuer Rekord
+
+
+def test_every_category_belongs_to_exactly_one_room():
+    # Sonst fehlte ein Vermögenswert im Pixel-Zimmer oder würde doppelt gezählt.
+    in_rooms = [c for room in logic.ROOMS.values() for c in room["categories"]]
+    assert sorted(in_rooms) == sorted(logic.CATEGORIES)
+
+
+def test_room_totals():
+    totals = logic.room_totals(ASSETS)
+    assert totals["pc"] == {"total": 3200.0, "count": 1}
+    assert totals["truhe"] == {"total": 1500.0, "count": 1}
+    assert totals["schrank"] == {"total": 300.0, "count": 1}
+    assert totals["garage"] == {"total": 0, "count": 0}
+    assert sum(r["total"] for r in totals.values()) == logic.total_assets(ASSETS)

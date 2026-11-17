@@ -118,6 +118,7 @@ Aufgaben der anderen. Das nennt man *Separation of Concerns*.
 
    theme.py + styles/app.css  ──► Aussehen (Farben, Abstände, Schrift)
    demo.py                    ──► Beispieldaten in eigener Datei demo.db
+   home_scene.py              ──► Pixel-Zimmer auf der Startseite (eigene Komponente)
 ```
 
 | Datei | Aufgabe | Weiß **nichts** von |
@@ -126,6 +127,7 @@ Aufgaben der anderen. Das nennt man *Separation of Concerns*.
 | `db.py` | Lesen und Schreiben in der Datenbank | Streamlit, KI |
 | `logic.py` | Alle Rechnungen (Nettovermögen, Monate bis zum Ziel, Level …) | Streamlit, Datenbank, KI |
 | `assistant.py` | Gespräch mit Claude, Rechen-Tools | Streamlit |
+| `home_scene.py` | Das Pixel-Zimmer: Grafik und Klicks (Teil 3) | Datenbank, KI |
 | `theme.py` | Design-Tokens: Farben, Abstände, Schriften | allem anderen |
 | `styles/app.css` | Gestaltung der eigenen Bausteine, nur mit Tokens | Python |
 | `demo.py` | Baut die Demo-Datenbank | Oberfläche |
@@ -208,6 +210,39 @@ Viele Bausteine (Karten, Abzeichen, Fortschrittsring) sind eigenes HTML, eingef�
 `st.markdown(..., unsafe_allow_html=True)`. Gestaltet werden sie in `styles/app.css`.
 Alles, was vom Nutzer kommt (z. B. der Name eines Eintrags), läuft vorher durch
 `html.escape()`. Sonst könnte jemand HTML oder Skripte einschleusen (Teil 9).
+
+### Eigene Komponente: das Pixel-Zimmer (home_scene.py)
+
+Mit `st.markdown` kann man HTML nur *anzeigen*. Ein Klick darauf kommt nicht bei Python an.
+Für das Zimmer auf der Startseite braucht es aber genau das: Klick auf die Garage → Dialog
+mit deinen Autos. Dafür gibt es die offizielle Komponenten-API `st.components.v2`:
+
+```python
+_component = st.components.v2.component("home_scene", html=HTML, css=CSS, js=JS)
+result = _component(data={"mode": theme_mode, "rooms": rooms}, key="home_scene",
+                    on_room_change=lambda: None)
+if result.room:          # nur in dem Durchlauf direkt nach dem Klick gesetzt
+    room_dialog(result.room)
+```
+
+So läuft ein Klick ab:
+
+1. Python schickt mit `data` die Beträge pro Möbelstück an den Browser.
+2. Das JavaScript trägt sie ein (mit `textContent`, nie als HTML) und legt Klick-Handler an.
+3. Klick auf ein Möbelstück → `setTriggerValue("room", "garage")`.
+4. Streamlit startet das Skript neu; `result.room` ist jetzt `"garage"`, Python öffnet den Dialog.
+5. Beim nächsten Neustart ist der Wert wieder `None` (ein „Trigger“, kein dauerhafter Zustand),
+   deshalb geht der Dialog nicht ständig neu auf.
+
+Das Bild selbst ist eine SVG aus kleinen Rechtecken: Jedes `<rect>` ist ein „Pixel“ im Raster
+192 × 108. `shape-rendering="crispEdges"` hält die Kanten beim Vergrößern scharf. Über jedem
+Möbelstück liegt ein unsichtbarer `<button>`, damit man es auch mit der Tastatur erreicht.
+Welche Kategorien in welches Möbelstück gehören, steht nicht in der Grafik, sondern in
+`logic.ROOMS` und wird mit `logic.room_totals` berechnet. Dafür gibt es Tests.
+
+**Für Java-Leute:** Das ist wie ein Event-Listener in Swing. Die Komponente feuert ein Event,
+Python reagiert darauf. Nur dass „reagieren“ in Streamlit heißt: das Skript läuft neu und
+fragt den Wert ab.
 
 ---
 

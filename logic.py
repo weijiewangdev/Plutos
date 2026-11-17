@@ -19,6 +19,22 @@ CATEGORIES = {
     "Auto": "🚗",
 }
 
+# Das Pixel-Zimmer auf der Startseite: Jedes Möbelstück steht für einige Kategorien.
+# Klickt man es an, sieht man genau diese Vermögenswerte. Jede Kategorie gehört zu genau einem Möbelstück.
+# "example" ist der Beispielname im Eingabefeld, passend zum Möbelstück.
+ROOMS = {
+    "schrank": {"name": "Kleiderschrank", "emoji": "👕", "categories": ["Kleidung", "Sneaker"],
+                "example": "z. B. Jordan 1 Chicago"},
+    "regal": {"name": "Sammlerregal", "emoji": "🃏", "categories": ["Sammelkarten", "Collectibles"],
+              "example": "z. B. Glurak Holo 1. Edition"},
+    "pc": {"name": "Trading-PC", "emoji": "📈", "categories": ["Depot", "Krypto"],
+           "example": "z. B. ETF-Sparplan"},
+    "truhe": {"name": "Schatztruhe", "emoji": "🏦", "categories": ["Bankkonto"],
+              "example": "z. B. Tagesgeldkonto"},
+    "garage": {"name": "Garage", "emoji": "🚗", "categories": ["Auto"],
+               "example": "z. B. VW Golf, Bj. 2018"},
+}
+
 # Arten von Schulden -> Emoji
 DEBT_CATEGORIES = {
     "Kredit": "🏦",
@@ -78,6 +94,21 @@ def totals_by_category(assets):
     for asset in assets:
         totals[asset["category"]] = totals.get(asset["category"], 0) + asset["value"]
     return totals
+
+
+def room_totals(assets):
+    """Summe und Anzahl der Einträge pro Möbelstück im Pixel-Zimmer.
+
+    Ergebnis z. B. {"pc": {"total": 3200.0, "count": 2}, "garage": {"total": 0, "count": 0}, ...}
+    Möbelstücke ohne Einträge sind auch dabei (mit 0), damit das Zimmer immer vollständig ist.
+    """
+    result = {key: {"total": 0, "count": 0} for key in ROOMS}
+    for asset in assets:
+        for key, room in ROOMS.items():
+            if asset["category"] in room["categories"]:
+                result[key]["total"] += asset["value"]
+                result[key]["count"] += 1
+    return result
 
 
 def months_to_goal(current, target, monthly_rate):
