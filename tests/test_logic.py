@@ -237,3 +237,43 @@ def test_history_summary():
     assert summary["days"] == 200
     assert logic.history_summary(HISTORY[:1]) is None
     assert logic.history_summary([]) is None
+
+
+def test_months_until():
+    today = date(2026, 11, 17)
+    assert logic.months_until(today, date(2027, 11, 1)) == 12
+    assert logic.months_until(today, date(2026, 12, 31)) == 1
+    assert logic.months_until(today, date(2026, 10, 1)) == 0   # schon vorbei
+
+
+def test_goal_plan_behind_schedule():
+    # 8.890 € fehlen, 20 Monate Zeit: 444,50 € nötig, mit 400 € braucht man 23 Monate
+    plan = logic.goal_plan(21_110, 30_000, 400, date(2028, 7, 1), date(2026, 11, 17))
+    assert plan == {"months_left": 20, "needed_rate": 444.5, "on_track": False, "months_late": 3}
+
+
+def test_goal_plan_on_track_reached_and_past():
+    today = date(2026, 11, 17)
+    on_track = logic.goal_plan(21_110, 30_000, 500, date(2028, 7, 1), today)
+    assert on_track["on_track"] and on_track["months_late"] == 0
+    reached = logic.goal_plan(31_000, 30_000, 0, date(2026, 12, 1), today)
+    assert reached["on_track"] and reached["needed_rate"] == 0.0
+    past = logic.goal_plan(1_000, 30_000, 400, date(2026, 9, 1), today)
+    assert past["months_left"] == 0 and past["needed_rate"] is None and not past["on_track"]
+    never = logic.goal_plan(1_000, 30_000, 0, date(2028, 9, 1), today)
+    assert never["months_late"] is None and not never["on_track"]
+
+
+def test_average_monthly_saving():
+    today = date(2026, 11, 17)
+    entries = [saving(date(2026, 11, 2), 999),                    # laufender Monat zählt nicht
+               saving(date(2026, 10, 2), 400), saving(date(2026, 9, 2), 300),
+               saving(date(2026, 9, 20), -100)]                   # August: nichts
+    assert logic.average_monthly_saving(entries, today) == 200.0  # (400 + 200 + 0) / 3
+    assert logic.average_monthly_saving(entries[:1], today) is None
+
+
+def test_month_start():
+    assert logic.month_start(date(2026, 11, 17), 2) == date(2027, 1, 1)
+    assert logic.month_start(date(2026, 1, 5), -1) == date(2025, 12, 1)
+    assert logic.month_start(date(2026, 3, 31), 0) == date(2026, 3, 1)

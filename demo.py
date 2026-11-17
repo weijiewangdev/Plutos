@@ -31,6 +31,9 @@ DEMO_DEBTS = [
 ]
 # Nettovermögen 21.110 € von 30.000 €: 70 %, also Meilensteine 25 und 50 % erreicht, 75 % offen
 DEMO_GOAL = ("Eigene Wohnung: Kaution und Möbel", 30_000, 400)
+# Zieldatum: in 20 Monaten. Mit 400 € im Monat dauert es 23 Monate, die Demo zeigt also,
+# wie die App eine höhere Sparrate (444,50 €) vorschlägt.
+DEMO_GOAL_MONTHS = 20
 # Sparbuch der letzten Monate: (wie viele Monate zurück, Tag, Betrag, Notiz).
 # Vor 5 Monaten ging es ins Minus (neues Handy), seitdem jeden Monat im Plus: Serie von 5 Monaten.
 # Die Einträge sind nicht auf Konten gebucht, damit die Vermögenswerte oben unverändert bleiben.
@@ -68,15 +71,6 @@ def demo_history(today, net_worth, days=180):
     return points
 
 
-def _month_start(today, months_back):
-    """Der 1. des Monats, der `months_back` Monate vor `today` liegt."""
-    year, month = today.year, today.month - months_back
-    while month < 1:
-        month += 12
-        year -= 1
-    return date(year, month, 1)
-
-
 def build_demo_database(path=DEMO_DB_PATH, today=None):
     """Legt die Demo-Datenbank neu an. Eine alte Demo (mit Änderungen beim Vorführen) wird ersetzt."""
     today = today or date.today()
@@ -88,9 +82,10 @@ def build_demo_database(path=DEMO_DB_PATH, today=None):
         db.add_asset(name, category, value, path)
     for name, category, amount in DEMO_DEBTS:
         db.add_debt(name, category, amount, path)
-    db.save_goal(*DEMO_GOAL, path)
+    deadline = logic.month_start(today, DEMO_GOAL_MONTHS)
+    db.save_goal(*DEMO_GOAL, deadline, db_path=path)
     for months_back, day, amount, note in DEMO_SAVINGS:
-        db.add_saving(_month_start(today, months_back).replace(day=day), amount, note, db_path=path)
+        db.add_saving(logic.month_start(today, -months_back).replace(day=day), amount, note, db_path=path)
 
     assets, debts, goal = db.get_assets(path), db.get_debts(path), db.get_goal(path)
     streak = logic.saving_streak(db.get_savings(path), today)

@@ -137,3 +137,14 @@ def test_refusal_gives_friendly_text():
     client = NS(beta=NS(messages=NS(create=lambda **kw: NS(stop_reason="refusal", content=[]))))
     answer = assistant.ask("…", [], ASSETS, DEBTS, GOAL, client=client)
     assert "leider" in answer.text
+
+
+def test_context_contains_deadline_plan():
+    # 7.500 € fehlen, bis 1. Mai 2027 sind es 6 Monate: 1.250 € pro Monat nötig
+    goal = {**GOAL, "deadline": date(2027, 5, 1)}
+    deadline = assistant.build_context(ASSETS, DEBTS, goal, today=TODAY)["sparziel"]["zieldatum"]
+    assert deadline["datum"] == "2027-05-01"
+    assert deadline["monate_bis_datum"] == 6
+    assert deadline["noetige_sparrate_eur"] == 1250.0
+    assert deadline["im_plan"] is False
+    assert assistant.build_context(ASSETS, DEBTS, GOAL, today=TODAY)["sparziel"]["zieldatum"] is None

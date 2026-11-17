@@ -62,9 +62,12 @@ def test_negative_amounts_are_rejected(db_path):
 
 def test_goal_is_overwritten(db_path):
     assert db.get_goal(db_path) is None
-    db.save_goal("Auto", 5000, 100, db_path)
-    db.save_goal("Reise", 2000, 50, db_path)
-    assert db.get_goal(db_path) == {"name": "Reise", "target": 2000.0, "monthly_rate": 50.0}
+    db.save_goal("Auto", 5000, 100, date(2028, 6, 1), db_path=db_path)
+    db.save_goal("Reise", 2000, 50, db_path=db_path)  # ohne Datum: altes Datum wird entfernt
+    assert db.get_goal(db_path) == {"name": "Reise", "target": 2000.0, "monthly_rate": 50.0,
+                                    "deadline": None}
+    db.save_goal("Reise", 2000, 50, date(2027, 8, 1), db_path=db_path)
+    assert db.get_goal(db_path)["deadline"] == date(2027, 8, 1)
 
 
 def test_snapshots(db_path):
@@ -142,3 +145,17 @@ def test_history_is_sorted_oldest_first(db_path):
     db.save_snapshot(date(2026, 11, 1), 3000, db_path)
     assert db.get_history(db_path) == [
         {"day": date(2026, 11, 1), "value": 3000.0}, {"day": date(2026, 11, 3), "value": 3500.0}]
+
+
+def test_old_database_gets_deadline_column(tmp_path):
+    # Eine Datenbank aus der Zeit vor dem Zieldatum: Tabelle goal ohne Spalte deadline
+    path = tmp_path / "alt.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE goal (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, "
+                 "target REAL NOT NULL, monthly_rate REAL NOT NULL)")
+    conn.execute("INSERT INTO goal VALUES (1, 'Auto', 5000, 100)")
+    conn.commit()
+    conn.close()
+    db.init_db(path)  # wird beim App-Start aufgerufen
+    assert db.get_goal(path) == {"name": "Auto", "target": 5000.0, "monthly_rate": 100.0, "deadline": None}
+    db.init_db(path)  # ein zweites Mal schadet nicht

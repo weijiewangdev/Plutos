@@ -226,7 +226,18 @@ def goal_form_fields(goal=None):
                              value=float(goal["target"]) if goal else 10_000.0)
     monthly_rate = st.number_input("Monatliche Sparrate (€)", min_value=0.0, step=10.0, format="%.2f",
                                    value=float(goal["monthly_rate"]) if goal else 200.0)
-    return name, target, monthly_rate
+    # Optional: Bis wann? Ein Schalter entscheidet, ob es ein Datum gibt. (Das Datumsfeld allein
+    # könnte man nicht wieder leeren.) Im Formular startet der Schalter das Skript nicht neu,
+    # deshalb ist das Datumsfeld immer sichtbar und zählt nur, wenn der Schalter an ist.
+    # Frühestens nächster Monat; ein schon gespeichertes, älteres Datum bleibt wählbar,
+    # sonst würde Streamlit einen Fehler melden. Vorschlag ohne Datum: in zwei Jahren.
+    next_month = logic.month_start(today, 1)
+    current = goal["deadline"] if goal else None
+    use_deadline = st.toggle("Bis zu einem bestimmten Datum", value=current is not None,
+                             help="Mit Datum rechnet die App aus, wie viel du pro Monat sparen musst.")
+    deadline = st.date_input("Zieldatum", value=current or logic.month_start(today, 24),
+                             format="DD.MM.YYYY", min_value=min(next_month, current or next_month))
+    return name, target, monthly_rate, deadline if use_deadline else None
 
 
 def save_new_asset(name, category, value):
@@ -240,12 +251,12 @@ def save_new_asset(name, category, value):
     return True
 
 
-def save_goal_from_form(name, target, monthly_rate):
+def save_goal_from_form(name, target, monthly_rate, deadline):
     """Prüft die Eingabe und speichert das Sparziel. Gibt True zurück, wenn gespeichert wurde."""
     if not name.strip():
         st.error("Bitte gib deinem Ziel einen Namen.")
         return False
-    data.save_goal(name.strip(), target, monthly_rate)
+    data.save_goal(name.strip(), target, monthly_rate, deadline)
     st.session_state["flash"] = "🎯 Sparziel gespeichert!"
     return True
 
@@ -695,6 +706,13 @@ with tab_home:
             goal_info = f"{html.escape(goal['name'])}: mit 0 € Sparrate nicht erreichbar"
         else:
             goal_info = f"{html.escape(goal['name'])}: noch {goal_months} Monate"
+        # Mit Zieldatum: dazu, ob man im Plan liegt
+        if goal["deadline"] and goal_months != 0:
+            plan = logic.goal_plan(total, goal["target"], goal["monthly_rate"], goal["deadline"], today)
+            if plan["on_track"]:
+                goal_info += " · auf Kurs ✓"
+            elif plan["needed_rate"] is not None:
+                goal_info += f" · nötig: {logic.format_eur(plan['needed_rate'])}/Monat"
         goal_card = stat_card_html("🎯", "Sparziel", f"{goal_progress:.0%}", goal_info, "primary",
                                    bar_html(goal_progress))
     else:
@@ -1077,6 +1095,47 @@ with tab_goal:
                         f"im <b>{logic.target_month(months)}</b>.")
         st.markdown(f'<div class="goal-sentence">{sentence}</div>', unsafe_allow_html=True)
 
+        # --- Zieldatum: Wie viel muss ich pro Monat sparen, um rechtzeitig fertig zu sein? ---
+        if goal["deadline"] and months != 0:
+            plan = logic.goal_plan(total, goal["target"], goal["monthly_rate"], goal["deadline"], today)
+            deadline_text = logic.format_day(goal["deadline"])
+            left = "1 Monat" if plan["months_left"] == 1 else f"{plan['months_left']} Monate"
+            st.markdown("#### 🗓️ Dein Zieldatum")
+            if plan["needed_rate"] is None:
+                tone, text = "warning", (f"📆 Dein Zieldatum, der <b>{deadline_text}</b>, ist vorbei. "
+                                         "Setz über „Ziel ändern“ ein neues Datum.")
+            else:
+                need = f"<b>{logic.format_eur(plan['needed_rate'])}</b>"
+                intro = f"Bis zum <b>{deadline_text}</b> (noch {left}) brauchst du {need} pro Monat."
+                if plan["on_track"]:
+                    tone, text = "success", f"✅ <b>Auf Kurs.</b> {intro} Mit deinen {rate_text} schaffst du das."
+                elif plan["months_late"] is None:
+                    tone, text = "warning", f"⚠️ {intro} Ohne Sparrate klappt das nicht."
+                else:
+                    late = "1 Monat" if plan["months_late"] == 1 else f"{plan['months_late']} Monate"
+                    tone, text = "warning", f"⚠️ {intro} Mit {rate_text} bist du <b>{late} zu spät</b>."
+            st.markdown(f'<div class="whatif" style="--tone: var(--color-{tone})">{text}</div>',
+                        unsafe_allow_html=True)
+
+            # Vergleich mit dem, was laut Sparbuch wirklich übrig bleibt
+            average = logic.average_monthly_saving(savings, today)
+            if average is not None and plan["needed_rate"]:
+                verdict = ("Das reicht für dein Datum. 💪" if average >= plan["needed_rate"]
+                           else "Das ist weniger, als du für dein Datum brauchst.")
+                st.caption(f"📒 Laut Sparbuch legst du im Schnitt **{logic.format_eur(average)}** pro Monat "
+                           f"zurück (letzte 3 Monate). {verdict}")
+
+            if not plan["on_track"] and plan["needed_rate"]:
+                if st.button(f"✅ {logic.format_eur(plan['needed_rate'])} als Sparrate übernehmen",
+                             key="adopt_needed_rate"):
+                    data.save_goal(goal["name"], goal["target"], plan["needed_rate"], goal["deadline"])
+                    st.session_state["flash"] = (f"Neue Sparrate: {logic.format_eur(plan['needed_rate'])} "
+                                                 f"pro Monat, damit klappt dein Datum 🎯")
+                    st.rerun()
+        elif months != 0:
+            st.caption("💡 Gib deinem Ziel ein Datum (✏️ Ziel ändern), dann rechnet die App aus, "
+                       "wie viel du pro Monat sparen musst.")
+
         c1, c2 = st.columns(2)
         with c1:
             card("Es fehlen noch", logic.format_eur(max(goal["target"] - total, 0)),
@@ -1124,7 +1183,7 @@ with tab_goal:
                         unsafe_allow_html=True)
 
             if new_rate != current_rate and st.button(f"✅ {logic.format_eur(new_rate)} als Sparrate übernehmen"):
-                data.save_goal(goal["name"], goal["target"], new_rate)
+                data.save_goal(goal["name"], goal["target"], new_rate, goal["deadline"])
                 st.session_state["flash"] = f"Neue Sparrate: {logic.format_eur(new_rate)} pro Monat"
                 st.rerun()
 

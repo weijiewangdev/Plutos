@@ -37,6 +37,13 @@ Aufgenommen mit den Beispieldaten aus dem Demo-Modus.
   - ein Satz wie „Bei deiner Sparrate von 250,00 € erreichst du dein Ziel im Mai 2029.“
   - **„Was wäre, wenn …“-Regler:** Sparrate verschieben und sofort sehen, wie viele Monate
     du früher (oder später) am Ziel bist; mit einem Klick als neue Sparrate übernehmen
+  - **Zieldatum (optional):** „Ich will das bis Juli 2028.“ Die App rechnet aus, wie viel du
+    dafür pro Monat brauchst, ob deine Sparrate reicht und wie viele Monate du sonst zu spät
+    bist. Die nötige Rate lässt sich mit einem Klick übernehmen. Darunter steht, was laut
+    Sparbuch in den letzten drei abgeschlossenen Monaten im Schnitt übrig blieb. Auch die
+    Sparziel-Karte auf der Übersicht zeigt „auf Kurs ✓“ oder die nötige Rate
+
+    ![Zieldatum mit nötiger Sparrate, Warnung und Button zum Übernehmen](docs/screenshots/zieldatum.jpg)
 - **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 7 Abzeichen
 - **Lokale Speicherung** in einer SQLite-Datei (`finanzen.db`)
 
@@ -47,7 +54,7 @@ Schritten mit Fortschrittsanzeige:
 
 1. **Willkommen:** was die App kann, Hinweis, dass die Daten lokal bleiben
 2. **Erster Vermögenswert:** dasselbe Formular wie im Tab Vermögen
-3. **Sparziel:** Name, Zielbetrag, Sparrate
+3. **Sparziel:** Name, Zielbetrag, Sparrate, auf Wunsch ein Zieldatum
 
 Jeder Schritt lässt sich überspringen. Danach merkt sich die App in der Tabelle `settings`
 (`onboarding_done`), dass es erledigt ist. Was im Onboarding freigeschaltet wurde
@@ -62,7 +69,8 @@ Tab Vermögen (der Button öffnet ein Fenster zum Anlegen), „Noch kein Sparzie
 
 In der Seitenleiste schaltet **🎬 Demo-Modus** realistische Beispieldaten ein: neun
 Vermögenswerte in acht Kategorien (vom ETF-Sparplan bis zur Jeansjacke), ein Autokredit und
-ein Ratenkauf, ein Sparziel bei 70 %, ein Verlauf des Nettovermögens über ein halbes Jahr
+ein Ratenkauf, ein Sparziel bei 70 % mit Zieldatum in 20 Monaten (knapp verfehlt, damit
+man den Vorschlag einer höheren Sparrate sieht), ein Verlauf des Nettovermögens über ein halbes Jahr
 (mit Kursrutsch), ein Sparbuch über sechs Monate mit einer Serie von
 5 Monaten, Level 4 und 6 von 7 Abzeichen. Seit gestern gibt es
 ein kleines Plus, damit auch die Veränderung im Kopfbereich etwas zeigt.
@@ -348,7 +356,7 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
+| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
 | `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung; `Database` bindet alles an eine Datei |
 | `home_scene.py` | Das Pixel-Zimmer auf der Startseite: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
@@ -417,12 +425,13 @@ Sechs Tabellen in `finanzen.db`:
 - `net_worth_history`: `day` (ein Eintrag pro Tag), `value`
 - `settings`: `key`, `value` (JSON), z. B. welche Erfolge schon gefeiert wurden und ob das
   Onboarding erledigt ist
-- `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`
+- `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`, `deadline` (optional)
 - `savings`: `id`, `day`, `amount` (positiv eingezahlt, negativ entnommen, nie 0), `note`,
   `asset_id` (auf welches Konto gebucht, sonst leer)
 
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt
-die Schulden-Tabelle also automatisch dazu. Die Datei ist per `.gitignore` vom Repo
+die Schulden-Tabelle also automatisch dazu. Fehlt einer älteren Datenbank die Spalte
+`deadline`, ergänzt `init_db` sie mit `ALTER TABLE` (eine kleine Migration, die Daten bleiben). Die Datei ist per `.gitignore` vom Repo
 ausgeschlossen, damit deine persönlichen Zahlen nicht auf GitHub landen.
 Zum Zurücksetzen einfach `finanzen.db` löschen. Der Demo-Modus benutzt dieselben Tabellen
 in einer eigenen Datei `demo.db` (ebenfalls nicht im Repo).

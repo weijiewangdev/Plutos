@@ -176,7 +176,18 @@ def build_context(assets, debts, goal, today=None):
             # None bedeutet: mit dieser Sparrate nie erreichbar
             "monate_bis_ziel": months,
             "voraussichtlich_erreicht_im": logic.target_month(months, today) if months else None,
+            "zieldatum": None,
         }
+        if goal.get("deadline"):
+            plan = logic.goal_plan(total, goal["target"], goal["monthly_rate"], goal["deadline"], today)
+            context["sparziel"]["zieldatum"] = {
+                "datum": goal["deadline"].isoformat(),
+                "monate_bis_datum": plan["months_left"],
+                # None bedeutet: Das Datum ist schon vorbei
+                "noetige_sparrate_eur": plan["needed_rate"],
+                "im_plan": plan["on_track"],
+                "monate_zu_spaet_mit_aktueller_rate": plan["months_late"],
+            }
     return context
 
 

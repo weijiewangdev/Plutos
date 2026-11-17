@@ -119,10 +119,17 @@ def init_db(db_path=None):
                 id           INTEGER PRIMARY KEY CHECK (id = 1),
                 name         TEXT NOT NULL,
                 target       REAL NOT NULL CHECK (target > 0),
-                monthly_rate REAL NOT NULL CHECK (monthly_rate >= 0)
+                monthly_rate REAL NOT NULL CHECK (monthly_rate >= 0),
+                deadline     TEXT          -- optional: bis wann, als 'JJJJ-MM-TT'
             )
             """
         )
+        # Ältere Datenbanken haben die Spalte deadline noch nicht. CREATE TABLE IF NOT EXISTS
+        # ändert eine bestehende Tabelle nicht, also fügen wir die Spalte nachträglich hinzu
+        # (eine kleine "Migration"). Deine gespeicherten Daten bleiben dabei erhalten.
+        columns = [row["name"] for row in conn.execute("PRAGMA table_info(goal)")]
+        if "deadline" not in columns:
+            conn.execute("ALTER TABLE goal ADD COLUMN deadline TEXT")
 
 
 def add_asset(name, category, value, db_path=None):
@@ -246,28 +253,36 @@ def set_setting(key, value, db_path=None):
         )
 
 
-def save_goal(name, target, monthly_rate, db_path=None):
-    """Speichert das Sparziel. Gibt es schon eins, wird es überschrieben ("Upsert")."""
+def save_goal(name, target, monthly_rate, deadline=None, db_path=None):
+    """Speichert das Sparziel. Gibt es schon eins, wird es überschrieben ("Upsert").
+
+    deadline ist optional (ein date): bis wann das Ziel erreicht sein soll.
+    """
     with _connect(db_path) as conn:
         conn.execute(
             """
-            INSERT INTO goal (id, name, target, monthly_rate) VALUES (1, ?, ?, ?)
+            INSERT INTO goal (id, name, target, monthly_rate, deadline) VALUES (1, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 target = excluded.target,
-                monthly_rate = excluded.monthly_rate
+                monthly_rate = excluded.monthly_rate,
+                deadline = excluded.deadline
             """,
-            (name, target, monthly_rate),
+            (name, target, monthly_rate, deadline.isoformat() if deadline else None),
         )
 
 
 def get_goal(db_path=None):
-    """Gibt das Sparziel als dict zurück, oder None, wenn noch keins gesetzt wurde."""
+    """Gibt das Sparziel als dict zurück (deadline als date oder None), oder None ohne Ziel."""
     with _connect(db_path) as conn:
         row = conn.execute(
-            "SELECT name, target, monthly_rate FROM goal WHERE id = 1"
+            "SELECT name, target, monthly_rate, deadline FROM goal WHERE id = 1"
         ).fetchone()
-    return dict(row) if row else None
+    if row is None:
+        return None
+    goal = dict(row)
+    goal["deadline"] = date.fromisoformat(goal["deadline"]) if goal["deadline"] else None
+    return goal
 
 
 def add_saving(day, amount, note="", asset_id=None, db_path=None):

@@ -295,6 +295,65 @@ def months_saved(current, target, old_rate, new_rate):
     return old_months - new_months
 
 
+def month_start(today, months_ahead):
+    """Der 1. des Monats, der `months_ahead` Monate nach `today` liegt (negativ: davor).
+
+    month_start(date(2026, 11, 17), 2) -> date(2027, 1, 1)
+    """
+    year, month_index = divmod(today.year * 12 + today.month - 1 + months_ahead, 12)
+    return date(year, month_index + 1, 1)
+
+
+def months_until(today, deadline):
+    """Wie viele Monatsraten passen noch bis zum Zieldatum? Gezählt wird von Monat zu Monat.
+
+    Heute 17.11.2026, Ziel 1.11.2027 -> 12 (Dezember bis November). Vorbei -> 0.
+    """
+    months = (deadline.year - today.year) * 12 + (deadline.month - today.month)
+    return max(months, 0)
+
+
+def goal_plan(current, target, monthly_rate, deadline, today):
+    """Was bedeutet das Zieldatum für die Sparrate?
+
+    Ergebnis:
+    - months_left:  Monate bis zum Datum
+    - needed_rate:  so viel muss man pro Monat sparen (None, wenn das Datum vorbei ist)
+    - on_track:     reicht die eigene Sparrate?
+    - months_late:  wie viele Monate man mit der eigenen Rate zu spät ist
+                    (0 = pünktlich, None = mit Rate 0 nie)
+    """
+    months_left = months_until(today, deadline)
+    needed = required_monthly_rate(current, target, months_left)
+    reached = current >= target
+    if reached:
+        needed = 0.0
+    months_needed = months_to_goal(current, target, monthly_rate)
+    if months_needed is None:
+        months_late = None
+    else:
+        months_late = max(months_needed - months_left, 0)
+    return {
+        "months_left": months_left,
+        "needed_rate": needed,
+        "on_track": reached or (needed is not None and monthly_rate >= needed),
+        "months_late": months_late,
+    }
+
+
+def average_monthly_saving(savings, today, months=3):
+    """Was laut Sparbuch im Schnitt pro Monat übrig blieb, über die letzten `months`
+    abgeschlossenen Monate (der laufende Monat zählt nicht, er ist ja noch nicht vorbei).
+
+    None, wenn das Sparbuch in diesen Monaten keinen einzigen Eintrag hat.
+    """
+    by_month = savings_by_month(savings)
+    keys = last_months(today, months + 1)[:-1]  # ohne den laufenden Monat
+    if not any(key in by_month for key in keys):
+        return None
+    return sum(by_month.get(key, {"net": 0})["net"] for key in keys) / months
+
+
 def target_month(months, today=None):
     """Monat und Jahr, in dem das Ziel erreicht wird, z. B. 'März 2028'."""
     today = today or date.today()
