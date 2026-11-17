@@ -717,6 +717,58 @@ with tab_home:
     # Ein CSS-Raster ordnet die Karten je nach Bildschirmbreite in 4, 2 oder 1 Spalte an.
     st.markdown(f'<div class="stat-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
 
+    # --- Verlauf des Nettovermögens ------------------------------------------------
+    # Die App speichert jeden Tag, an dem sie geöffnet wird, einen Wert (siehe save_snapshot oben).
+    with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+        st.markdown("#### 📈 Dein Verlauf", width="content")
+        range_label = st.segmented_control("Zeitraum", list(logic.HISTORY_RANGES), default="6 Monate",
+                                           key="history_range", label_visibility="collapsed")
+    # Klickt man den gewählten Zeitraum noch einmal an, ist nichts gewählt: dann den Standard nehmen.
+    range_label = range_label or "6 Monate"
+    points = logic.history_in_range(data.get_history(), today, logic.HISTORY_RANGES[range_label])
+    summary = logic.history_summary(points)
+    if summary is None:
+        st.caption("Dein Verlauf wächst mit jedem Tag, an dem du die App öffnest. "
+                   "Ab dem zweiten Tag siehst du hier eine Kurve.")
+    else:
+        diff, percent = summary["change"]["diff"], summary["change"]["percent"]
+        arrow, sign = ("▲", "+") if diff >= 0 else ("▼", "−")
+        change_label = f"{arrow} {sign}{logic.format_eur(abs(diff))}"
+        if percent is not None:
+            change_label += f" ({sign}{abs(percent) * 100:.1f} %)".replace(".", ",")
+        high = summary["high"]
+        st.caption(f"**{change_label}** in {summary['days']} Tagen · Rekord: "
+                   f"**{logic.format_eur(high['value'])}** am {logic.format_day(high['day'])}")
+
+        days = [p["day"] for p in points]
+        values = [p["value"] for p in points]
+        fig = go.Figure([
+            go.Scatter(x=days, y=values, mode="lines+markers" if len(points) <= 40 else "lines",
+                       line=dict(color=palette["primary"], width=3, shape="spline", smoothing=0.4),
+                       marker=dict(size=6), name="Nettovermögen",
+                       hovertemplate="%{x|%d.%m.%Y}: %{y:,.2f} €<extra></extra>"),
+            # Der Rekord bekommt einen eigenen Punkt
+            go.Scatter(x=[high["day"]], y=[high["value"]], mode="markers", name="Rekord",
+                       marker=dict(size=13, symbol="star", color=palette["warning"],
+                                   line=dict(color=palette["bg"], width=1)),
+                       hovertemplate="Rekord am %{x|%d.%m.%Y}: %{y:,.2f} €<extra></extra>"),
+        ])
+        # Das Sparziel als gestrichelte Linie, aber nur wenn es nah genug ist. Sonst würde die
+        # Achse so weit gestreckt, dass die Kurve flach aussieht.
+        if goal and goal["target"] <= max(values) * 1.25:
+            fig.add_hline(y=goal["target"], line_dash="dot", line_color=palette["success"],
+                          annotation_text=f"🎯 {goal['name']}", annotation_position="top left")
+        fig.update_layout(
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(color=palette["text"], family=theme.FONT_FAMILY),
+            margin=dict(t=10, b=10, l=10, r=10), height=280, showlegend=False,
+            xaxis=dict(tickformat="%d.%m.", gridcolor=palette["border"]),
+            # ",.0f": ganze Euro mit Tausenderpunkt (21.000 €) statt Plotlys englischem "21k"
+            yaxis=dict(gridcolor=palette["border"], ticksuffix=" €", tickformat=",.0f"),
+            separators=",.",  # deutsches Zahlenformat
+        )
+        st.plotly_chart(fig, width="stretch")
+
     # --- XP-Leiste bis zum nächsten Level ---------------------------------------
     st.markdown("#### ⭐ Dein Level")
     if level["next_threshold"] is None:

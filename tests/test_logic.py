@@ -216,3 +216,24 @@ def test_streak_badge():
 def test_month_label():
     assert logic.month_label("2026-03") == "März 2026"
     assert logic.month_label("2026-03", short=True) == "Mär"
+
+
+HISTORY = [{"day": date(2026, 5, 1), "value": 1000.0}, {"day": date(2026, 10, 20), "value": 3000.0},
+           {"day": date(2026, 11, 10), "value": 2500.0}, {"day": date(2026, 11, 17), "value": 2800.0}]
+
+
+def test_history_in_range():
+    today = date(2026, 11, 17)
+    assert len(logic.history_in_range(HISTORY, today, None)) == 4
+    # 30 Tage mit heute: ab 19. Oktober
+    assert [p["day"].day for p in logic.history_in_range(HISTORY, today, 30)] == [20, 10, 17]
+    assert logic.history_in_range(HISTORY, today, 7) == HISTORY[3:]  # 11. bis 17. November
+
+
+def test_history_summary():
+    summary = logic.history_summary(HISTORY)
+    assert summary["change"] == {"diff": 1800.0, "percent": 1.8}
+    assert summary["high"] == {"day": date(2026, 10, 20), "value": 3000.0}
+    assert summary["days"] == 200
+    assert logic.history_summary(HISTORY[:1]) is None
+    assert logic.history_summary([]) is None

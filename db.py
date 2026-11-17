@@ -216,6 +216,17 @@ def get_last_snapshot_before(day, db_path=None):
     return {"day": date.fromisoformat(row["day"]), "value": row["value"]}
 
 
+def get_history(db_path=None):
+    """Alle gespeicherten Tageswerte des Nettovermögens, der älteste zuerst.
+
+    Ergebnis: [{"day": date(2026, 11, 16), "value": 20860.0}, ...]
+    Es gibt nur Tage, an denen die App geöffnet wurde. Lücken sind also normal.
+    """
+    with _connect(db_path) as conn:
+        rows = conn.execute("SELECT day, value FROM net_worth_history ORDER BY day").fetchall()
+    return [{"day": date.fromisoformat(row["day"]), "value": row["value"]} for row in rows]
+
+
 def get_setting(key, default=None, db_path=None):
     """Liest eine Einstellung. Der Wert wird aus JSON zurückverwandelt (Zahl, Liste, dict ...)."""
     with _connect(db_path) as conn:

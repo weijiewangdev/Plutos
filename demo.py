@@ -4,6 +4,7 @@ Die Beispieldaten landen in demo.db, nie in finanzen.db. Deine echten Daten
 werden dadurch weder gelesen noch verändert.
 """
 
+import math
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -45,6 +46,28 @@ DEMO_SAVINGS = [
 DEMO_CHANGE_SINCE_YESTERDAY = 250
 
 
+def demo_history(today, net_worth, days=180):
+    """Erfundener Verlauf des Nettovermögens über `days` Tage, als Liste von (Tag, Wert).
+
+    Aufwärtstrend um gut 5.000 €, kleine Schwankungen (Sinus) und ein Kursrutsch vor etwa
+    drei Monaten, damit die Kurve echt aussieht. Kein Zufall: Jedes Mal kommt dasselbe heraus,
+    das macht die Tests verlässlich. An jedem 6. Tag fehlt der Wert (App nicht geöffnet).
+    Gestern ist genau DEMO_CHANGE_SINCE_YESTERDAY weniger als heute.
+    """
+    yesterday_value = net_worth - DEMO_CHANGE_SINCE_YESTERDAY
+    start_value = yesterday_value - 5_200
+    points = []
+    for days_back in range(days, 1, -1):
+        if days_back % 6 == 0:
+            continue
+        trend = start_value + (yesterday_value - start_value) * (1 - days_back / days)
+        wave = 350 * math.sin(days_back / 11)
+        dip = -900 * math.exp(-((days_back - 90) / 8) ** 2)  # Glockenkurve um Tag 90
+        points.append((today - timedelta(days=days_back), round(trend + wave + dip, 2)))
+    points.append((today - timedelta(days=1), yesterday_value))
+    return points
+
+
 def _month_start(today, months_back):
     """Der 1. des Monats, der `months_back` Monate vor `today` liegt."""
     year, month = today.year, today.month - months_back
@@ -72,7 +95,8 @@ def build_demo_database(path=DEMO_DB_PATH, today=None):
     assets, debts, goal = db.get_assets(path), db.get_debts(path), db.get_goal(path)
     streak = logic.saving_streak(db.get_savings(path), today)
     net_worth = logic.net_worth(assets, debts)
-    db.save_snapshot(today - timedelta(days=1), net_worth - DEMO_CHANGE_SINCE_YESTERDAY, path)
+    for day, value in demo_history(today, net_worth):
+        db.save_snapshot(day, value, path)
 
     # Kein Onboarding, und die schon erreichten Erfolge gelten als gefeiert, damit beim
     # Einschalten nicht alles auf einmal feiert. Was man beim Vorführen neu erreicht, wird gefeiert.

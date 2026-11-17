@@ -62,7 +62,8 @@ Tab Vermögen (der Button öffnet ein Fenster zum Anlegen), „Noch kein Sparzie
 
 In der Seitenleiste schaltet **🎬 Demo-Modus** realistische Beispieldaten ein: neun
 Vermögenswerte in acht Kategorien (vom ETF-Sparplan bis zur Jeansjacke), ein Autokredit und
-ein Ratenkauf, ein Sparziel bei 70 %, ein Sparbuch über sechs Monate mit einer Serie von
+ein Ratenkauf, ein Sparziel bei 70 %, ein Verlauf des Nettovermögens über ein halbes Jahr
+(mit Kursrutsch), ein Sparbuch über sechs Monate mit einer Serie von
 5 Monaten, Level 4 und 6 von 7 Abzeichen. Seit gestern gibt es
 ein kleines Plus, damit auch die Veränderung im Kopfbereich etwas zeigt.
 
@@ -132,6 +133,24 @@ Danach folgt die Gamification:
 Für die Veränderung speichert die App einmal pro Tag den Stand des Nettovermögens
 (Tabelle `net_worth_history`). Am ersten Tag gibt es noch keinen Vergleichswert.
 Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
+
+### Dein Verlauf
+
+Aus denselben Tageswerten zeichnet die Übersicht unter den Karten den **Verlauf des
+Nettovermögens**:
+
+![Verlauf des Nettovermögens über sechs Monate mit Rekord-Stern](docs/screenshots/verlauf.jpg)
+
+- Zeitraum wählbar: **30 Tage, 6 Monate, 1 Jahr oder alles**
+- Darüber steht die Veränderung im Zeitraum und der **Rekord** (höchster Stand mit Datum),
+  im Diagramm als ⭐ markiert
+- Liegt das Sparziel in Reichweite, erscheint es als gestrichelte Linie. Ist es weit weg,
+  bleibt es weg, sonst würde die Kurve flach gedrückt
+- Es gibt nur Werte für Tage, an denen die App geöffnet wurde; Lücken verbindet die Linie.
+  Am ersten Tag steht statt der Kurve ein kurzer Hinweis
+- Achsen im deutschen Format (`21.000 €`, `01.11.`)
+- Die Auswahl des Zeitraums und die Kennzahlen kommen aus `logic.history_in_range` und
+  `logic.history_summary`, beide getestet
 
 ## Sparen: Sparbuch, Monatsbalken und Serie
 
@@ -329,7 +348,7 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Sparbuch pro Monat und Serie, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
+| `logic.py` | Reine Rechenlogik: Vermögen, Möbel im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
 | `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung; `Database` bindet alles an eine Datei |
 | `home_scene.py` | Das Pixel-Zimmer auf der Startseite: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |

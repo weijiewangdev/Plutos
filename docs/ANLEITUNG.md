@@ -271,7 +271,7 @@ created_at │       created_at
 | `assets` | Vermögenswerte | `CHECK (value >= 0)`: negative Werte lehnt die Datenbank selbst ab |
 | `debts` | Schulden | Betrag wird **positiv** gespeichert, abgezogen wird erst in `logic.net_worth` |
 | `goal` | Das Sparziel | `CHECK (id = 1)`: Es kann technisch nur **ein** Ziel geben |
-| `net_worth_history` | Ein Wert pro Tag | Daraus kommt „+250 € seit gestern“ |
+| `net_worth_history` | Ein Wert pro Tag | Daraus kommen „+250 € seit gestern“ und das Verlaufsdiagramm (`get_history`) |
 | `savings` | Sparbuch: Ein- und Auszahlungen | `asset_id` verweist auf ein Konto; `get_savings` holt dessen Namen per `LEFT JOIN` |
 | `settings` | Kleinkram als Schlüssel/Wert | z. B. ob das Onboarding erledigt ist, welche Abzeichen schon gefeiert wurden |
 
@@ -350,6 +350,8 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 | `get_level(value)` | Level 1 bis 7 und Fortschritt zum nächsten | 21.110 € → Level 4 „Vermögens-Ninja“ |
 | `get_badges(...)` | Die 7 Abzeichen und ob sie freigeschaltet sind | |
 | `savings_by_month(savings)` | Sparbuch pro Monat: rein, raus, Saldo | +400 und −150 im Nov → Saldo 250 |
+| `history_in_range(history, today, days)` | Tageswerte der letzten n Tage | 30 Tage mit heute → ab vor 29 Tagen |
+| `history_summary(points)` | Veränderung, Rekord, Anzahl Tage; `None` unter 2 Punkten | |
 | `saving_streak(savings, today)` | Monate in Folge im Plus | laufender Monat noch leer → zählt ab Vormonat |
 | `find_new_achievements(...)` | Was ist neu und muss gefeiert werden? | |
 | `format_eur(value)` | Deutsches Zahlenformat | 1234.5 → „1.234,50 €“ |

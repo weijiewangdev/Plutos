@@ -5,7 +5,7 @@ sie einzeln ausprobieren und testen, ohne die App zu starten.
 """
 
 import math
-from datetime import date
+from datetime import date, timedelta
 
 # Kategorie -> Emoji. Die Reihenfolge hier ist auch die Reihenfolge im Auswahlfeld.
 CATEGORIES = {
@@ -204,6 +204,35 @@ def net_worth_change(current, previous):
     diff = current - previous
     percent = diff / previous if previous > 0 else None
     return {"diff": diff, "percent": percent}
+
+
+# Zeiträume für das Verlaufsdiagramm: Beschriftung -> Anzahl Tage (None = alles)
+HISTORY_RANGES = {"30 Tage": 30, "6 Monate": 182, "1 Jahr": 365, "Alles": None}
+
+
+def history_in_range(history, today, days):
+    """Nur die Tageswerte der letzten `days` Tage (mit heute). days=None gibt alles zurück."""
+    if days is None:
+        return list(history)
+    first_day = today - timedelta(days=days - 1)
+    return [point for point in history if point["day"] >= first_day]
+
+
+def history_summary(points):
+    """Kennzahlen zu einem Ausschnitt des Verlaufs, oder None bei weniger als zwei Punkten.
+
+    change: Veränderung vom ersten zum letzten Punkt (wie net_worth_change)
+    high:   der höchste Punkt (Rekord) als {"day", "value"}
+    days:   wie viele Tage zwischen erstem und letztem Punkt liegen
+    """
+    if len(points) < 2:
+        return None
+    first, last = points[0], points[-1]
+    return {
+        "change": net_worth_change(last["value"], first["value"]),
+        "high": max(points, key=lambda p: p["value"]),
+        "days": (last["day"] - first["day"]).days,
+    }
 
 
 def format_day(day):

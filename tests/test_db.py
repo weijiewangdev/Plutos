@@ -135,3 +135,10 @@ def test_saving_survives_deleted_account(db_path):
     assert saving["asset_name"] is None
     db.delete_saving(saving["id"], db_path)  # darf nicht abstürzen
     assert db.get_savings(db_path) == []
+
+
+def test_history_is_sorted_oldest_first(db_path):
+    db.save_snapshot(date(2026, 11, 3), 3500, db_path)
+    db.save_snapshot(date(2026, 11, 1), 3000, db_path)
+    assert db.get_history(db_path) == [
+        {"day": date(2026, 11, 1), "value": 3000.0}, {"day": date(2026, 11, 3), "value": 3500.0}]

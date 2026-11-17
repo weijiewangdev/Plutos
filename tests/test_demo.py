@@ -58,3 +58,15 @@ def test_database_object_is_bound_to_one_file(tmp_path):
     delete = first.delete_asset
     delete(asset_id)
     assert first.get_assets() == []
+
+
+def test_demo_history_ends_yesterday_and_rises(tmp_path):
+    today = date(2026, 11, 17)
+    path = tmp_path / "demo.db"
+    demo.build_demo_database(path, today=today)
+    history = db.get_history(path)
+    assert len(history) > 100                                  # ein halbes Jahr, mit Lücken
+    assert history[-1]["day"] == date(2026, 11, 16)            # heute speichert erst die App
+    net_worth = logic.net_worth(db.get_assets(path), db.get_debts(path))
+    assert history[-1]["value"] == net_worth - demo.DEMO_CHANGE_SINCE_YESTERDAY
+    assert history[0]["value"] < history[-1]["value"] - 4000   # klarer Aufwärtstrend
