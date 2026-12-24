@@ -14,10 +14,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import assistant
+import character
 import db
 import demo
 import home_scene
 import logic
+import recap_card
 import theme
 
 st.set_page_config(page_title="LevelUp Finanzen", page_icon="🚀", layout="wide",
@@ -458,6 +460,137 @@ def decide_wish_dialog(wish):
     st.rerun()
 
 
+def pet_condition(pet):
+    """Wofür es ein Haustier gibt, als Text."""
+    return ("den ersten Monat, in dem du etwas sparst" if pet["months"] == 1
+            else f"{pet['months']} Monate in Folge gespart")
+
+
+@st.dialog("Deine Figur")
+def figure_dialog():
+    """Aussehen und Haustier wählen. Die Vorschau zeigt jede Änderung sofort, gespeichert wird erst am Ende."""
+    preview = st.container()
+
+    def pick(label, field, options, format_func):
+        # Ein Klick auf die aktive Auswahl hebt sie auf (None): Dann bleibt es beim alten Wert.
+        chosen = st.pills(label, list(options), default=figure[field], format_func=format_func, key=f"figure_{field}")
+        return chosen or figure[field]
+
+    draft = {
+        "name": st.text_input("Name", value=figure["name"], max_chars=character.NAME_MAX,
+                              placeholder="z. B. Alex", key="figure_name").strip(),
+        "skin": pick("Haut", "skin", character.SKINS, lambda k: character.SKINS[k][0]),
+        "hair": pick("Frisur", "hair", character.HAIRS, character.HAIRS.get),
+    }
+    if draft["hair"] == "glatze":
+        draft["hair_color"] = figure["hair_color"]
+    else:
+        draft["hair_color"] = pick("Haarfarbe", "hair_color", character.HAIR_COLORS,
+                                   lambda k: character.HAIR_COLORS[k][0])
+    draft["shirt"] = pick("Shirt", "shirt", character.SHIRTS, lambda k: character.SHIRTS[k][0])
+    draft["extra"] = pick("Extra", "extra", character.EXTRAS, character.EXTRAS.get)
+
+    all_pets = logic.pets(savings)
+    own = {pet["key"]: f"{pet['emoji']} {pet['name']}" for pet in all_pets if pet["unlocked"]}
+    if own:
+        draft["pet"] = pick("Haustier", "pet", ["keins", *own], lambda k: own.get(k, "Keins"))
+    else:
+        draft["pet"] = "keins"
+    locked = [f"🔒 {pet['emoji']} {pet['name']}: {pet_condition(pet)}" for pet in all_pets if not pet["unlocked"]]
+    if locked:
+        st.caption("Haustiere kann man nicht kaufen, nur ersparen.  \n" + "  \n".join(locked))
+
+    preview.markdown(character.preview_svg(draft, level["number"]), unsafe_allow_html=True)
+    if st.button("Speichern", type="primary", width="stretch", key="save_figure"):
+        # Wer das neueste Tier behält, bekommt auch das nächste automatisch ("auto").
+        if not own or draft["pet"] == list(own)[-1]:
+            draft["pet"] = "auto"
+        data.set_setting("figure", draft)
+        st.session_state["flash"] = "Deine Figur ist fertig 🎨"
+        st.rerun()
+
+
+def recap_slides(recap):
+    """Die Seiten des Rückblicks als HTML. Die letzte Seite, die Karte, kommt im Dialog dazu."""
+    def slide(icon, small, big, text, extra=""):
+        return (f'<div class="recap-slide"><div class="recap-icon">{icon}</div><div class="recap-small">{small}</div>'
+                f'<div class="recap-big">{big}</div>{extra}<div class="recap-text">{text}</div></div>')
+
+    name = html.escape(figure["name"])
+    count = len(recap["months"])
+    running = recap["year"] == today.year and today.month < 12
+    slides = [slide(character.preview_svg(figure, level["number"]), f"Dein Sparjahr {recap['year']}",
+                    f"Hi {name}!" if name else "Dein Jahr!",
+                    "So lief es bis jetzt." if running else "Zeit für einen Blick zurück.")]
+
+    if recap["saved"] > 0:
+        slides.append(slide("🐷", "Du hast gespart", logic.format_eur(recap["saved"], 0),
+                            f"In <b>{recap['months_plus']} von {count}</b> Monaten blieb etwas übrig."))
+    else:
+        slides.append(slide("🧾", "Unterm Strich", logic.format_eur(recap["saved"], 0),
+                            f"Es ging mehr raus als rein. Eingezahlt hast du trotzdem "
+                            f"<b>{logic.format_eur(recap['paid_in'], 0)}</b>."))
+
+    if recap["months_plus"]:
+        best_key, best_net = recap["best"]
+        bars = "".join(
+            f'<div class="recap-bar{" best" if key == best_key else ""}">'
+            f'<span style="height:{max(net, 0) / best_net * 100:.0f}px"></span>{logic.month_label(key, short=True)[0]}</div>'
+            for key, net in recap["months"])
+        run = recap["longest"]
+        slides.append(slide("🏆", "Dein bester Monat", logic.month_label(best_key).split()[0],
+                            f"<b>{logic.format_eur(best_net, 0)}</b> gespart. "
+                            + (f"Längste Serie: <b>{run} Monate</b> am Stück." if run > 1 else ""),
+                            f'<div class="recap-bars">{bars}</div>'))
+
+    if recap["thoughtful"] or recap["skipped"]:
+        number = recap["thoughtful"]
+        slides.append(slide("🧘", "Erst nachgedacht", f"{number} {'Wunsch' if number == 1 else 'Wünsche'}",
+                            "30 Tage überdacht, dann entschieden."
+                            + (f" Nicht ausgegeben: <b>{logic.format_eur(recap['skipped_total'], 0)}</b>."
+                               if recap["skipped"] else "")))
+
+    emoji, type_name, type_text = logic.SAVER_TYPES[recap["type"]]
+    slides.append(slide(emoji, "Dein Spartyp", type_name, type_text))
+    return slides
+
+
+def recap_step(change):
+    st.session_state["recap_slide"] = st.session_state.get("recap_slide", 0) + change
+
+
+def recap_restart():
+    """Beim Schließen: Das nächste Öffnen beginnt wieder auf der ersten Seite."""
+    st.session_state["recap_slide"] = 0
+
+
+@st.dialog("🎁 Jahresrückblick", on_dismiss=recap_restart)
+def recap_dialog():
+    recap = logic.year_recap(recap_year, today, savings, wishes)
+    slides = recap_slides(recap)
+    last = len(slides)  # die Karte kommt nach allen Seiten
+    current = min(st.session_state.get("recap_slide", 0), last)
+    dots = "".join(f'<span class="{"on" if index <= current else ""}"></span>' for index in range(last + 1))
+    st.markdown(f'<div class="recap-dots" role="img" aria-label="Seite {current + 1} von {last + 1}">{dots}</div>',
+                unsafe_allow_html=True)
+
+    if current < last:
+        st.markdown(slides[current], unsafe_allow_html=True)
+    else:
+        show_amounts = st.toggle("Beträge und Level zeigen", key="recap_amounts")
+        recap_card.recap_card(recap, figure, level, show_amounts)
+        st.caption("Das Bild entsteht in deinem Browser, hochgeladen wird nichts. Ohne den Schalter "
+                   "verrät die Karte nicht, wie viel Geld du hast.")
+
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
+        st.button("← Zurück", key="recap_back", on_click=recap_step, args=(-1,), disabled=current == 0)
+        if current < last:
+            st.button("Weiter →", key="recap_next", type="primary", on_click=recap_step, args=(1,))
+        elif st.button("Fertig", key="recap_done"):
+            recap_restart()  # nicht als on_click: Das liefe vorher, und dieser Zweig wäre dann schon weg
+            st.rerun()
+
+
 @st.dialog("Wirklich löschen?")
 def confirm_delete_dialog(label, delete_function, entry_id):
     """Fragt einmal nach, bevor ein Eintrag endgültig gelöscht wird."""
@@ -477,10 +610,10 @@ def confirm_delete_dialog(label, delete_function, entry_id):
 # Die echten Daten werden dabei weder gelesen noch verändert.
 # ---------------------------------------------------------------------------
 def forget_inputs():
-    """Regler und Felder von Zeitreise und Kauf-Check zurücksetzen. Sonst würden ihre alten
+    """Regler und Felder (Zeitreise, Kauf-Check, Figur, Rückblick) zurücksetzen. Sonst würden ihre alten
     Werte nach dem Wechsel zwischen Demo und echten Daten in der anderen Datenbank landen."""
     for key in list(st.session_state):
-        if str(key).startswith(("future_", "wish_", "hourly_wage")):
+        if str(key).startswith(("future_", "wish_", "hourly_wage", "figure_", "recap_")):
             del st.session_state[key]
 
 
@@ -553,6 +686,8 @@ badges = logic.get_badges(assets, debts, goal, streak["months"], savings, wishes
 # Annahmen für die Zeitreise (Rendite, Inflation ...) und der Stundenlohn für den Kauf-Check
 assumptions = {**logic.DEFAULT_ASSUMPTIONS, **data.get_setting("assumptions", {})}
 hourly_wage = data.get_setting("hourly_wage", 0)
+figure = character.resolve(data.get_setting("figure"), savings)  # Aussehen und Haustier
+recap_year = logic.recap_year(today, savings)    # Jahr für den Rückblick, None ohne Einträge
 
 # Verlauf: heutigen Stand festhalten (ein Wert pro Tag) und den letzten Stand davor holen.
 if assets or debts:
@@ -598,7 +733,7 @@ def finish_onboarding():
     # Ausgangsstand für die Feier setzen: Was im Onboarding freigeschaltet wurde
     # (z. B. "Erster Schritt"), wird gleich danach auf dem Dashboard gefeiert.
     if data.get_setting("achievements_seen") is None:
-        data.set_setting("achievements_seen", {"level": 1, "badges": []})
+        data.set_setting("achievements_seen", {"level": 1, "badges": [], "pets": []})
     st.session_state.pop("onboarding_step", None)
     st.rerun()
 
@@ -668,10 +803,16 @@ stored = data.get_setting("achievements_seen")
 seen = {"level": stored["level"], "badges": set(stored["badges"])} if stored else None
 new_achievements = logic.find_new_achievements(level["number"], unlocked_keys, seen)
 
-if seen is None or new_achievements["level"] or new_achievements["badges"]:
+# Haustiere genauso. Fehlt der Eintrag (Stand vor dem Update), gelten sie als schon gefeiert.
+unlocked_pets = [pet for pet in logic.pets(savings) if pet["unlocked"]]
+seen_pets = stored.get("pets") if stored else None
+new_pets = [pet for pet in unlocked_pets if seen_pets is not None and pet["key"] not in seen_pets]
+
+if seen is None or seen_pets is None or new_pets or new_achievements["level"] or new_achievements["badges"]:
     data.set_setting("achievements_seen", {
         "level": max(level["number"], seen["level"] if seen else 0),
         "badges": sorted(set(unlocked_keys) | (seen["badges"] if seen else set())),
+        "pets": sorted({pet["key"] for pet in unlocked_pets} | set(seen_pets or [])),
     })
 
 celebration_lines = []
@@ -683,6 +824,8 @@ if new_achievements["level"]:
 for badge in badges:
     if badge["key"] in new_achievements["badges"]:
         celebration_lines.append(f"Neues Abzeichen: {badge['emoji']} {badge['title']}")
+for pet in new_pets:
+    celebration_lines.append(f"Neues Haustier: {pet['emoji']} {pet['name']}!")
 if celebration_lines:
     st.balloons()
     for line in celebration_lines:
@@ -752,9 +895,19 @@ with tab_home:
                        "🎯 Sparziel setzen", key="empty_home_goal"):
             goal_dialog()
 
+    # Rund um den Jahreswechsel: Hinweis auf den Jahresrückblick (sonst im Tab Sparen)
+    if recap_year and today.month in (12, 1):
+        with st.container(horizontal=True, vertical_alignment="center", key="recap_teaser"):
+            st.markdown(f"🎁 **Dein Sparjahr {recap_year} ist da.** Schau, was du geschafft hast.")
+            if st.button("Ansehen", key="open_recap_home", type="primary"):
+                recap_dialog()
+
     # --- Pixel-Zimmer: dein Vermögen als Möbel (Idee aus dem ursprünglichen Konzept) ---
-    st.markdown("#### 🏠 Dein Zimmer")
-    clicked_room = home_scene.home_scene(assets, theme_mode, level["number"])
+    with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+        st.markdown("#### 🏠 Dein Zimmer", width="content")
+        if st.button("🎨 Figur gestalten", key="edit_figure"):
+            figure_dialog()
+    clicked_room = home_scene.home_scene(assets, theme_mode, level["number"], figure)
     if clicked_room:
         room_dialog(clicked_room)
     # Das Zimmer wächst mit dem Level: Was kommt als Nächstes dazu?
@@ -766,6 +919,10 @@ with tab_home:
                    f"(noch {logic.format_eur(missing)})")
     else:
         st.caption("👑 Dein Zimmer ist komplett eingerichtet. Alles freigeschaltet!")
+    next_pet = next((pet for pet in logic.pets(savings) if not pet["unlocked"]), None)
+    if next_pet:
+        st.caption(f"🐾 Nächstes Haustier: {next_pet['emoji']} **{next_pet['name']}** "
+                   f"für {pet_condition(next_pet)}")
 
     # Vier Karten darunter
     category_count = len(logic.totals_by_category(assets))
@@ -916,6 +1073,9 @@ with tab_home:
 with tab_savings:
     if section_header("🐷 Dein Sparbuch", "➕ Eintrag" if savings else None, key="add_saving"):
         saving_dialog()
+
+    if recap_year and st.button(f"🎁 Dein Sparjahr {recap_year} ansehen", key="open_recap", width="stretch"):
+        recap_dialog()
 
     if not savings:
         if empty_state("🐷", "Noch nichts gespart",
@@ -1483,7 +1643,7 @@ def future_view():
     )
 
     bubble = "Los geht's!" if travel_years == 0 else f"Grüße aus {year}!"
-    home_scene.home_scene(logic.future_assets(assets, point), theme_mode, future_level["number"],
+    home_scene.home_scene(logic.future_assets(assets, point), theme_mode, future_level["number"], figure,
                           key="future_scene", bubble=bubble, year=year, age=age, decimals=0, clickable=False)
     st.caption(f"So sieht dein Zimmer dann aus: {future_level['emoji']} **Level {future_level['number']} · "
                f"{future_level['name']}**. Dinge wie Sneaker und Auto bleiben in der Rechnung unverändert.")

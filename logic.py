@@ -218,6 +218,40 @@ def saving_streak(savings, today):
     return {"months": months, "this_month": this_month}
 
 
+def longest_streak(savings):
+    """Die längste Serie aller Zeiten: so viele Monate in Folge wurde einmal etwas gespart.
+
+    Anders als saving_streak zählt hier auch eine Serie, die längst gerissen ist.
+    """
+    saved_months = {key for key, month in savings_by_month(savings).items() if month["net"] > 0}
+    longest = 0
+    for key in saved_months:
+        length = 0
+        while key in saved_months:
+            length += 1
+            key = previous_month(key)
+        longest = max(longest, length)
+    return longest
+
+
+# Haustiere fürs Zimmer: (Schlüssel, Emoji, Name, nötige Monate in Folge gespart).
+# Kaufen kann man sie nicht, nur ersparen. Es zählt die längste Serie: Wer einmal aussetzt,
+# verliert sein Tier nicht.
+PETS = [
+    ("hamster", "🐹", "Hamster", 1),
+    ("katze", "🐱", "Katze", 3),
+    ("hund", "🐶", "Hund", 6),
+    ("drache", "🐲", "Drache", 12),
+]
+
+
+def pets(savings):
+    """Alle Haustiere und ob sie freigeschaltet sind, das leichteste zuerst."""
+    longest = longest_streak(savings)
+    return [{"key": key, "emoji": emoji, "name": name, "months": months, "unlocked": longest >= months}
+            for key, emoji, name, months in PETS]
+
+
 def months_to_goal(current, target, monthly_rate):
     """Wie viele Monate fehlen noch bis zum Ziel?
 
@@ -590,6 +624,74 @@ def format_duration(days):
     if days < 730:
         return f"rund {round(days / (365 / 12))} Monate"
     return f"rund {days / 365:.1f} Jahre".replace(".", ",")
+
+
+# --- Jahresrückblick ----------------------------------------------------------
+def recap_year(today, savings):
+    """Welches Jahr zeigt der Rückblick? Im Januar das vergangene, sonst das laufende.
+
+    None, wenn es in dem Jahr keine Einträge im Sparbuch gibt.
+    """
+    year = today.year - 1 if today.month == 1 else today.year
+    return year if any(entry["day"].year == year for entry in savings) else None
+
+
+# Spartypen: (Schlüssel, Emoji, Name, Beschreibung). Welcher passt, entscheidet saver_type.
+SAVER_TYPES = {
+    "marathon": ("🏃", "Marathon", "Monat für Monat, ohne Pause. So entsteht Vermögen."),
+    "comeback": ("🔥", "Comeback", "Ein Monat ging ins Minus. Du hast danach einfach weitergemacht."),
+    "adlerauge": ("🦅", "Adlerauge", "Du kaufst nicht aus dem Bauch heraus. Du überlegst erst."),
+    "sprint": ("⚡", "Sprint", "Ein starker Monat hat den Großteil geschafft."),
+    "start": ("🌱", "Startklar", "Der Anfang ist gemacht. Der ist am schwersten."),
+}
+
+
+def saver_type(nets, thoughtful):
+    """Der Spartyp aus den Monatssalden (in Reihenfolge). Die erste passende Regel gewinnt."""
+    run = longest = 0
+    comeback = after_minus = False
+    for net in nets:
+        run = run + 1 if net > 0 else 0
+        longest = max(longest, run)
+        after_minus = after_minus or net < 0
+        comeback = comeback or (after_minus and run >= 3)
+    total = sum(net for net in nets if net > 0)
+    if longest >= 6:
+        return "marathon"
+    if comeback:
+        return "comeback"
+    if thoughtful:
+        return "adlerauge"
+    if total > 0 and max(nets) > total / 2 and sum(net > 0 for net in nets) > 1:
+        return "sprint"
+    return "start"
+
+
+def year_recap(year, today, savings, wishes):
+    """Alle Zahlen für den Jahresrückblick.
+
+    months enthält jeden Monat bis heute (im laufenden Jahr) als (Schlüssel, Saldo), auch die leeren.
+    """
+    by_month = savings_by_month(savings)
+    last = today.month if year == today.year else 12
+    months = [(key, by_month.get(key, {"net": 0.0})["net"]) for key in (f"{year:04d}-{m:02d}" for m in range(1, last + 1))]
+    decided = [w for w in wishes if w["decided"] and w["decided"].year == year]
+    thoughtful = [w for w in decided if thought_through(w)]
+    skipped = [w for w in decided if w["status"] == "skipped"]
+    in_year = [entry for entry in savings if entry["day"].year == year and entry["day"] <= today]
+    return {
+        "year": year,
+        "months": months,
+        "saved": sum(net for _, net in months),
+        "paid_in": sum(by_month[key]["in"] for key, _ in months if key in by_month),
+        "months_plus": sum(net > 0 for _, net in months),
+        "best": max(months, key=lambda month: month[1]),
+        "longest": longest_streak(in_year),
+        "thoughtful": len(thoughtful),
+        "skipped": len(skipped),
+        "skipped_total": sum(w["price"] for w in skipped),
+        "type": saver_type([net for _, net in months], len(thoughtful)),
+    }
 
 
 # Ab diesem Betrag auf dem Bankkonto gibt es das Abzeichen "Notgroschen".

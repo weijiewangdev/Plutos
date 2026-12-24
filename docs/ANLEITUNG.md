@@ -48,7 +48,7 @@ Fragen zu den eigenen Zahlen.
 > Sparen mehr Spaß macht. Das Spannendste ist der KI-Assistent über die Claude API: Er
 > rechnet nicht selbst, sondern ruft meine eigenen, getesteten Rechenfunktionen auf. So
 > erfindet die KI keine Zahlen. Er gibt auch bewusst keine Anlageberatung. Dazu gibt es
-> rund 140 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
+> rund 180 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
 > Demo-Modus zum Vorführen.“
 
 ### Was die App kann
@@ -60,6 +60,8 @@ Fragen zu den eigenen Zahlen.
 | 💳 Schulden | Kredite, Ratenkäufe usw., ebenfalls bearbeiten und löschen |
 | 🎯 Sparziel | Fortschrittsring, Meilensteine bei 25/50/75 %, Zielmonat, „Was wäre, wenn“-Regler |
 | 🛒 Wünsche | Kauf-Check (Sparzeit, Arbeitszeit, Wert in 10 Jahren), 30 Tage Bedenkzeit, dann entscheiden |
+| 🎨 Figur | Aussehen wählen (Übersicht), Haustiere durch Sparserien freischalten |
+| 🎁 Jahresrückblick | Das Sparjahr Seite für Seite, am Ende eine Karte zum Teilen |
 | 🔮 Zukunft | Zeitreise bis 40 Jahre: Spargeld mit Rendite und Inflation, das Zimmer und die Figur von dann |
 | ✨ Assistent | Chat mit Claude, Beispielfragen, Anzeige der Rechnungen, die gelaufen sind |
 | Seitenleiste | Demo-Modus mit Beispieldaten, Hinweis auf Hell/Dunkel |
@@ -130,6 +132,8 @@ Aufgaben der anderen. Das nennt man *Separation of Concerns*.
 | `logic.py` | Alle Rechnungen (Nettovermögen, Monate bis zum Ziel, Level …) | Streamlit, Datenbank, KI |
 | `assistant.py` | Gespräch mit Claude, Rechen-Tools | Streamlit |
 | `abo.py` | Zweiter Weg zu Claude über das eigene Abo (nur privat, Teil 6) | Streamlit, Rechenlogik |
+| `character.py` | Figur und Haustiere: Auswahl, Prüfung, Zeichnung | Datenbank, KI |
+| `recap_card.py` | Karte zum Jahresrückblick (SVG → PNG) | Datenbank, KI |
 | `home_scene.py` | Das Pixel-Zimmer: Grafik und Klicks (Teil 3) | Datenbank, KI |
 | `theme.py` | Design-Tokens: Farben, Abstände, Schriften | allem anderen |
 | `styles/app.css` | Gestaltung der eigenen Bausteine, nur mit Tokens | Python |
@@ -291,7 +295,7 @@ created_at │       created_at
 | `net_worth_history` | Ein Wert pro Tag | Daraus kommen „+250 € seit gestern“ und das Verlaufsdiagramm (`get_history`) |
 | `savings` | Sparbuch: Ein- und Auszahlungen | `asset_id` verweist auf ein Konto; `get_savings` holt dessen Namen per `LEFT JOIN` |
 | `wishes` | Wunschliste mit Bedenkzeit | `CHECK (status IN ('open', 'bought', 'skipped'))`; `decide_wish` ändert nur offene Wünsche, ein Doppelklick bucht also nicht zweimal |
-| `settings` | Kleinkram als Schlüssel/Wert | z. B. die Annahmen der Zeitreise, ob das Onboarding erledigt ist, welche Abzeichen schon gefeiert wurden |
+| `settings` | Kleinkram als Schlüssel/Wert | z. B. das Aussehen der Figur, die Annahmen der Zeitreise, ob das Onboarding erledigt ist, welche Abzeichen schon gefeiert wurden |
 
 `init_db()` legt die Tabellen mit `CREATE TABLE IF NOT EXISTS` an. Das läuft bei jedem
 Start und schadet nicht, wenn es sie schon gibt.
@@ -394,6 +398,9 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 | `cost_of_waiting(...)` | Was fehlt, wenn man später anfängt | 5 Jahre später, 10 Jahre Zeitraum → 34.620 € |
 | `purchase_check(...)` | Was ein Kauf kostet: Spartage, Arbeitsstunden, Ziel, Level | 549 € bei 400 €/Monat → 42 Tage |
 | `thought_through(wish)` | Wurde die Bedenkzeit eingehalten? | für das Abzeichen „Gut überlegt“ |
+| `longest_streak(savings)` | Längste Serie aller Zeiten, schaltet Haustiere frei | 5 Monate in Folge → Hamster und Katze |
+| `year_recap(...)` | Zahlen für den Jahresrückblick | |
+| `saver_type(nets, thoughtful)` | Spartyp aus den Monatssalden, erste passende Regel gewinnt | Minus, dann 3 Monate Plus → „Comeback“ |
 | `find_new_achievements(...)` | Was ist neu und muss gefeiert werden? | |
 | `format_eur(value)` | Deutsches Zahlenformat | 1234.5 → „1.234,50 €“ |
 
@@ -432,6 +439,22 @@ startet Streamlit nur diese Funktion neu statt des ganzen Skripts.
 Das Abzeichen „Gut überlegt“ gibt es, sobald man 30 Tage gewartet hat, egal wie man sich entscheidet.
 Würde die App nur den Verzicht belohnen, könnte man Abzeichen sammeln, indem man sich Dinge
 „wünscht“, die man nie kaufen wollte. „Nicht ausgegeben“ bringt aus demselben Grund keine XP.
+
+### Figur, Haustiere und Rückblick: drei Entscheidungen zum Erklären
+
+- **Eine Zeichnung, drei Orte:** Die Figur steht im Zimmer, in der Vorschau und auf der Karte.
+  Gezeichnet ist sie nur einmal (`character.FIGURE`). Jedes Teil trägt eine Markierung wie
+  `data-part="hair:lang"`, und je nach Auswahl bleiben nur die passenden Teile sichtbar.
+- **Belohnen ohne Strafe:** Für Haustiere zählt die längste Serie aller Zeiten. Viele Apps nehmen
+  einem nach einem schlechten Monat alles weg. Das frustriert gerade die, die Hilfe brauchen.
+- **Privat als Standard:** Die Karte ist zum Teilen da, also zeigt sie erst einmal keine Beträge
+  (*Privacy by Default*). Auch Level und Krone fehlen, denn Level 4 heißt „hat mindestens 10.000 €“.
+  Ein Test vergleicht zwei Karten mit 0 € und 500.000 € Spargeld: Sie müssen identisch sein.
+
+**Ein echter Fehler aus dem Browser-Test:** „Fertig“ schloss den Rückblick nicht, sondern sprang auf
+Seite 1. Grund: Eine `on_click`-Funktion läuft in Streamlit *vor* dem Skript. Sie setzte die Seite
+zurück, und damit gab es den „Fertig“-Zweig mit `st.rerun()` nicht mehr. Der Test dazu schlug mit dem
+alten Code fehl und läuft mit dem neuen durch.
 
 ### Level-System
 
@@ -597,6 +620,7 @@ wurden. Dass man die eigene Arbeit kritisch prüft, ist im Gespräch ein starkes
 | `test_db.py` | Speichern, Lesen, Ändern, Löschen in einer frischen Test-Datenbank; Ablehnen negativer Beträge |
 | `test_assistant.py` | Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem **simulierten** Claude |
 | `test_abo.py` | Zugang über das Claude-Abo mit einem **simulierten** Agent SDK |
+| `test_character.py` | Jede Frisur mit jedem Extra, Haustiere nur bei passender Serie, die Karte verrät keine Beträge |
 | `test_app.py` | Die Oberfläche ohne Browser: Streamlits `AppTest` führt `app.py` aus, die Tests klicken und tippen per Python |
 | `test_theme.py` | `config.toml` passt zu `theme.py`, keine festen Farben im CSS, Kontrast nach WCAG |
 | `test_demo.py` | Beispieldaten sind vollständig und berühren nie die echte Datenbank |

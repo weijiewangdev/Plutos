@@ -14,12 +14,14 @@ Technik: eine Komponente über die offizielle API st.components.v2 (wie theme_sy
   an Python. Python öffnet dann den passenden Dialog.
 
 Sicherheit: Die Komponente bekommt nur Zahlen als Text und feste Namen aus logic.ROOMS.
-Das JavaScript setzt sie mit textContent ein, nie als HTML. Eingaben der Nutzer
+Das JavaScript setzt sie mit textContent ein, nie als HTML. Von der Figur kommen nur feste
+Schlüssel und Farben aus character.py an, nicht ihr Name. Eingaben der Nutzer
 (z. B. Namen von Vermögenswerten) gelangen gar nicht erst in die Komponente.
 """
 
 import streamlit as st
 
+import character
 import logic
 
 # Klickflächen der Möbel in Pixeln des viewBox: (x, y, Breite, Höhe).
@@ -230,41 +232,10 @@ SVG = """
     </g>
   </g>
 
-  <!-- Deine Figur -->
-  <g class="hero-char">
-    <rect fill="#1F2937" x="81" y="57" width="11" height="4"/>
-    <rect fill="#1F2937" x="80" y="59" width="2" height="4"/>
-    <rect fill="#F5C6A0" x="82" y="61" width="9" height="7"/>
-    <rect fill="#1F2937" x="84" y="63" width="1" height="2"/><rect fill="#1F2937" x="88" y="63" width="1" height="2"/>
-    <rect fill="#E8957A" x="85" y="66" width="3" height="1"/>
-    <rect class="shirt" x="80" y="68" width="13" height="11"/>
-    <rect class="shirt-dark" x="80" y="77" width="13" height="2"/>
-    <rect fill="#F5C6A0" x="78" y="69" width="2" height="8"/><rect fill="#F5C6A0" x="93" y="69" width="2" height="8"/>
-    <rect fill="#FCD34D" x="85" y="71" width="3" height="3"/>
-    <rect fill="#334155" x="81" y="79" width="11" height="7"/>
-    <rect fill="#1E293B" x="86" y="81" width="1" height="5"/>
-    <rect fill="#F8FAFC" x="80" y="86" width="6" height="2"/><rect fill="#F8FAFC" x="87" y="86" width="6" height="2"/>
-    <!-- Zeitreise: Mit dem Alter kommen graue Schläfen, eine Brille und graue Haare (data-min-age) -->
-    <g data-min-age="45" fill="#9CA3AF">
-      <rect x="80" y="60" width="2" height="3"/><rect x="90" y="58" width="2" height="3"/>
-    </g>
-    <g data-min-age="55" fill="#7C3AED">
-      <rect x="83" y="62" width="3" height="1"/><rect x="87" y="62" width="3" height="1"/>
-      <rect x="83" y="65" width="3" height="1"/><rect x="87" y="65" width="3" height="1"/>
-      <rect x="86" y="63" width="1" height="1"/>
-    </g>
-    <g data-min-age="65" fill="#E5E7EB">
-      <rect x="81" y="57" width="11" height="4"/><rect x="80" y="59" width="2" height="4"/>
-    </g>
-    <!-- Level 7: Krone -->
-    <g data-min-level="7" fill="#F59E0B">
-      <rect x="82" y="55" width="9" height="2"/>
-      <rect x="82" y="53" width="1" height="2"/><rect x="86" y="52" width="1" height="3"/><rect x="90" y="53" width="1" height="2"/>
-      <rect fill="#EF4444" x="86" y="55" width="1" height="1"/>
-    </g>
-  </g>
+  <!-- Deine Figur und ihr Haustier: Zeichnung in character.py -->
+  @@FIGURE@@
 </svg>
-"""
+""".replace("@@FIGURE@@", character.FIGURE)
 
 HOTSPOT_BUTTONS = "".join(
     f'<button class="spot" type="button" data-room="{key}" data-box="{x},{y},{w},{h}">'
@@ -319,7 +290,9 @@ CSS = """
 .home[data-mode="light"] .skyline rect { fill: #94A3B8; }
 .bulb.b1 { fill: #FDE68A; } .bulb.b2 { fill: var(--color-accent); } .bulb.b3 { fill: var(--color-info); }
 .flame { fill: #FDE68A; }
-.shirt { fill: var(--color-primary); } .shirt-dark { fill: var(--color-primary-strong); }
+/* Farben der Figur: --fig-… setzt das JavaScript aus der Auswahl des Nutzers */
+.skin { fill: var(--fig-skin); } .hair { fill: var(--fig-hair); }
+.shirt { fill: var(--fig-shirt); } .shirt-dark { fill: var(--fig-shirt-dark); }
 
 /* Leere Möbel: blass und ohne Inhalt. So sieht man, wo noch etwas fehlt. */
 .obj { transition: opacity .2s, filter .2s; }
@@ -385,6 +358,10 @@ CSS = """
 
 /* Kleine Bewegungen: Figur wippt, Münzen funkeln. Aus, wenn das System "weniger Bewegung" will. */
 .hero-char { animation: bob 2.4s ease-in-out infinite; }
+.pet { animation: bob 1.8s ease-in-out infinite; }
+.tail { transform-box: fill-box; transform-origin: bottom left; animation: wag .9s steps(2) infinite; }
+.fire { animation: blink 3s steps(2) infinite; }
+@keyframes wag { 50% { transform: translateX(1px); } }
 .sparkle { animation: blink 1.6s steps(2) infinite; }
 .sparkle.s2 { animation-delay: .8s; }
 .bulb { animation: blink 2.4s steps(2) infinite; }
@@ -395,7 +372,7 @@ CSS = """
 @keyframes float { 50% { translate: 0 -3px; } }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-    .hero-char, .sparkle, .bubble, .bulb, .flash.go { animation: none; }
+    .hero-char, .pet, .tail, .fire, .sparkle, .bubble, .bulb, .flash.go { animation: none; }
 }
 
 /* Legende unter dem Bild: dieselben Möbel als Liste mit Beträgen, gut lesbar auch am Handy */
@@ -431,13 +408,21 @@ JS = """
 export default function ({ parentElement, data, setTriggerValue }) {
     const root = parentElement.querySelector(".home");
     root.dataset.mode = data.mode;
-    // Einrichtung je nach Level ein- oder ausblenden
-    for (const el of root.querySelectorAll("[data-min-level]")) {
-        el.style.display = data.level >= Number(el.dataset.minLevel) ? "" : "none";
+    // Einrichtung, Frisur, Haustier ...: je nach Level, Alter und Auswahl ein- oder ausblenden.
+    // Dieselbe Regel steht für die unbewegten Bilder in character.py (_visible).
+    const chosen = (part) => {
+        const [field, value] = part.split(":");
+        return data.figure[field] === value;
+    };
+    const marked = "[data-min-level], [data-max-level], [data-min-age], [data-part], [data-not-part]";
+    for (const el of root.querySelectorAll(marked)) {
+        const { minLevel = 0, maxLevel = 99, minAge = 0, part, notPart } = el.dataset;
+        const visible = data.level >= Number(minLevel) && data.level <= Number(maxLevel)
+            && (data.age ?? 0) >= Number(minAge)
+            && (!part || chosen(part)) && (!notPart || !chosen(notPart));
+        el.style.display = visible ? "" : "none";
     }
-    for (const el of root.querySelectorAll("[data-min-age]")) {
-        el.style.display = (data.age ?? 0) >= Number(el.dataset.minAge) ? "" : "none";
-    }
+    for (const [name, color] of Object.entries(data.colors)) root.style.setProperty(`--fig-${name}`, color);
     root.querySelector(".bubble").textContent = data.bubble;
     root.classList.toggle("static", !data.clickable);
     root._clickable = data.clickable;
@@ -498,13 +483,14 @@ export default function ({ parentElement, data, setTriggerValue }) {
 _component = st.components.v2.component("home_scene", html=HTML, css=CSS, js=JS)
 
 
-def home_scene(assets, theme_mode, level_number, key="home_scene", bubble="Klick auf ein Möbel!",
+def home_scene(assets, theme_mode, level_number, figure, key="home_scene", bubble="Klick auf ein Möbel!",
                year=None, age=None, decimals=2, clickable=True):
     """Zeigt das Zimmer und gibt den Schlüssel des angeklickten Möbelstücks zurück (sonst None).
 
     Den Wert gibt es nur in dem einen Durchlauf direkt nach dem Klick (ein "Trigger"),
     danach ist er wieder None. So öffnet sich der Dialog genau einmal.
 
+    figure ist die Figur aus character.resolve().
     Für die Zeitreise: year löst beim Wechsel den Zeitsprung aus, age lässt die Figur altern,
     bubble ist ihr Text. Mit clickable=False zeigen die Möbel nur ihre Werte.
     """
@@ -518,6 +504,8 @@ def home_scene(assets, theme_mode, level_number, key="home_scene", bubble="Klick
         for room_key, room in logic.ROOMS.items()
     }
     result = _component(data={"mode": theme_mode, "rooms": rooms, "level": level_number,
+                              "figure": {k: v for k, v in figure.items() if k != "name"},
+                              "colors": character.colors(figure, age),
                               "bubble": bubble, "year": year, "age": age,
                               "clickable": clickable}, key=key,
                         on_room_change=lambda: None)

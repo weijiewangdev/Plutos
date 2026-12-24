@@ -11,7 +11,12 @@ Aufgenommen mit den Beispieldaten aus dem Demo-Modus.
 
 ![Pixel-Zimmer: Kleiderschrank, Sammlerregal, Trading-PC, Schatztruhe und Garage mit Beträgen](docs/screenshots/zimmer.jpg)
 
-*Dein Zimmer: Jedes Möbelstück steht für einen Teil deines Vermögens. Ein Klick zeigt, was drin ist.*
+*Dein Zimmer: Jedes Möbelstück steht für einen Teil deines Vermögens. Ein Klick zeigt, was drin ist.
+Die Figur gestaltest du selbst, die Katze hat sie sich mit 3 Monaten in Folge erspart.*
+
+![Jahresrückblick: Karte zum Teilen mit Figur, Monatsbalken und Spartyp, ohne Beträge](docs/screenshots/rueckblick.jpg)
+
+*Der Jahresrückblick endet mit einer Karte zum Teilen. Beträge stehen nur drauf, wenn du willst.*
 
 ![Zeitreise: das Zimmer im Jahr 2066, die Figur mit Brille, grauen Schläfen und Krone](docs/screenshots/zukunft.jpg)
 
@@ -164,6 +169,22 @@ Für die Veränderung speichert die App einmal pro Tag den Stand des Nettovermö
 (Tabelle `net_worth_history`). Am ersten Tag gibt es noch keinen Vergleichswert.
 Prozent werden nur angezeigt, wenn der frühere Wert positiv war.
 
+### Deine Figur und ihre Haustiere
+
+Über **🎨 Figur gestalten** wählst du Name, Haut, Frisur, Haarfarbe, Shirt und ein Extra (Brille, Cap,
+Kopfhörer). Die Vorschau zeigt jede Änderung sofort.
+
+Haustiere kann man nicht kaufen, nur ersparen. Es zählt die **längste** Serie, die du je hattest:
+
+| Monate in Folge gespart | Haustier |
+|---|---|
+| 1 | 🐹 Hamster |
+| 3 | 🐱 Katze |
+| 6 | 🐶 Hund |
+| 12 | 🐲 Drache |
+
+Reißt die Serie, bleibt dein Tier trotzdem bei dir. Die App soll motivieren und nicht bestrafen.
+
 ### Dein Verlauf
 
 Aus denselben Tageswerten zeichnet die Übersicht unter den Karten den **Verlauf des
@@ -200,6 +221,18 @@ wann Geld dazukommt oder rausgeht.
   zeigt, was übrig blieb, gestrichelt die Sparrate
 - Die Rechnungen (`savings_by_month`, `saving_streak`) stehen in `logic.py` und sind getestet,
   auch über den Jahreswechsel
+
+## Jahresrückblick
+
+Im Dezember und Januar weist die Startseite darauf hin, sonst liegt er im Tab **🐷 Sparen**. Im Januar
+zeigt er das vergangene Jahr. Seite für Seite siehst du, was du gespart hast, deinen besten Monat,
+deine überdachten Wünsche und deinen Spartyp (Marathon, Comeback, Adlerauge, Sprint oder Startklar).
+
+Am Ende steht eine **Karte zum Teilen**, die du als PNG speichern kannst:
+
+- Beträge und Level sind **standardmäßig ausgeblendet**. Auch das Level würde verraten, wie viel du
+  ungefähr hast, und mit ihm die Krone ab Level 7
+- Das Bild entsteht im Browser auf deinem Rechner. Hochgeladen wird nichts
 
 ## Wünsche: erst nachdenken, dann kaufen
 
@@ -366,6 +399,8 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
   Tools, Fehlermeldungen
 - `test_app.py`: klickt sich ohne Browser durch die Oberfläche (Streamlits `AppTest`): alle Tabs,
   leere App, Zeitreise, Kauf-Check, Entscheidung mit Buchung, Wechsel aus dem Demo-Modus
+- `test_character.py`: Figur (jede Frisur mit jedem Extra), Haustiere nur bei passender Serie, die
+  Karte verrät ohne Freigabe weder Beträge noch Level
 - `test_theme.py`: Designsystem, `config.toml` und CSS passen zusammen
 - `test_demo.py`: Beispieldaten sind vollständig (Kategorien, Kredit, Sparziel, Abzeichen),
   starten jedes Mal frisch und berühren nie die echte Datenbank; `db.Database` bleibt an
@@ -458,6 +493,8 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
 | `logic.py` | Reine Rechenlogik: Vermögen, Möbel und Einrichtung pro Level im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Zeitreise mit Rendite und Inflation, Kauf-Check und Bedenkzeit, Level, Abzeichen, Euro-Formatierung |
 | `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung, Wunschliste; `Database` bindet alles an eine Datei |
+| `character.py` | Deine Figur: Auswahlmöglichkeiten, Prüfung der gespeicherten Werte und die Zeichnung samt Haustieren |
+| `recap_card.py` | Die Karte zum Jahresrückblick: baut das Bild als SVG und speichert es im Browser als PNG |
 | `home_scene.py` | Das Pixel-Zimmer auf der Startseite und in der Zeitreise: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
 | `tests/` | Automatische Tests mit pytest |

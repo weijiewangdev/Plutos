@@ -101,3 +101,40 @@ def test_switching_demo_off_does_not_carry_values_over(app):
     stored = db.get_setting("assumptions", db_path=db.DB_PATH)
     assert stored is None or stored["annual_return"] == 5.0
     assert db.get_wishes(db.DB_PATH) == []
+
+
+def test_design_the_figure(app):
+    app.button(key="edit_figure").click().run()
+    ok(app)
+    app.button(key="edit_figure").click()                       # Dialog offen halten, siehe oben
+    app.text_input(key="figure_name").set_value("Kim")
+    app.pills(key="figure_hair").set_value("lang")
+    ok(app.button(key="save_figure").click().run())
+    figure = db.get_setting("figure", db_path=demo.DEMO_DB_PATH)
+    assert (figure["name"], figure["hair"], figure["pet"]) == ("Kim", "lang", "auto")
+
+
+def test_click_through_the_recap(app):
+    ok(app.button(key="open_recap").click().run())
+    assert "Hi Alex!" in markdown(app)
+    expected = ["Du hast gespart", "Dein bester Monat", "Erst nachgedacht", "Comeback"]
+    for slide, text in enumerate(expected, start=1):
+        app.session_state["recap_slide"] = slide
+        app.button(key="open_recap").click()                    # Dialog offen halten, siehe oben
+        assert text in markdown(ok(app.run()))
+    app.session_state["recap_slide"] = 5                        # letzte Seite: die Karte
+    app.button(key="open_recap").click()
+    assert ok(app.run()).toggle(key="recap_amounts").value is False
+    app.button(key="open_recap").click()
+    ok(app.button(key="recap_done").click().run())
+    assert 'class="recap-slide"' not in markdown(app)              # zu, nicht zurück auf Seite 1
+    assert app.session_state["recap_slide"] == 0
+
+
+def test_new_pet_is_celebrated_once(app):
+    """Der sechste Monat in Folge bringt den Hund. Beim zweiten Laden feiert nichts mehr."""
+    for entry in db.get_savings(demo.DEMO_DB_PATH):
+        if entry["amount"] == -550:
+            db.delete_saving(entry["id"], db_path=demo.DEMO_DB_PATH)
+    assert "Neues Haustier: 🐶 Hund" in markdown(ok(app.run()))
+    assert "Neues Haustier" not in markdown(ok(app.run()))

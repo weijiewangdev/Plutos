@@ -53,6 +53,8 @@ DEMO_WISHES = [
     ("Spielekonsole", 549, 12, None, None),       # noch 18 Tage
 ]
 DEMO_AGE = 24           # damit die Zeitreise auch ein Alter zeigt
+DEMO_FIGURE = {"name": "Alex", "skin": "warm", "hair": "locken", "hair_color": "braun", "shirt": "gruen",
+               "extra": "keins", "pet": "auto"}  # auto: das neueste Haustier, hier die Katze
 DEMO_HOURLY_WAGE = 15   # Nettolohn pro Stunde für den Kauf-Check
 # So viel weniger war es gestern, damit das Dashboard eine Veränderung zeigt
 DEMO_CHANGE_SINCE_YESTERDAY = 250
@@ -103,6 +105,7 @@ def build_demo_database(path=None, today=None):
             db.decide_wish(wish_id, status, today - timedelta(days=decided_ago), db_path=path)
     db.set_setting("assumptions", {**logic.DEFAULT_ASSUMPTIONS, "birth_year": today.year - DEMO_AGE}, path)
     db.set_setting("hourly_wage", DEMO_HOURLY_WAGE, path)
+    db.set_setting("figure", DEMO_FIGURE, path)
 
     assets, debts, goal = db.get_assets(path), db.get_debts(path), db.get_goal(path)
     savings = db.get_savings(path)
@@ -117,4 +120,5 @@ def build_demo_database(path=None, today=None):
     unlocked = [b["key"] for b in logic.get_badges(assets, debts, goal, streak["months"], savings, db.get_wishes(path))
                 if b["unlocked"]]
     db.set_setting("achievements_seen",
-                   {"level": logic.get_level(logic.savings_total(assets, debts))["number"], "badges": unlocked}, path)
+                   {"level": logic.get_level(logic.savings_total(assets, debts))["number"], "badges": unlocked,
+                    "pets": [pet["key"] for pet in logic.pets(savings) if pet["unlocked"]]}, path)

@@ -2,6 +2,8 @@
 
 from datetime import date
 
+import pytest
+
 import logic
 
 ASSETS = [
@@ -476,3 +478,58 @@ def test_format_duration():
     assert logic.format_duration(42) == "42 Tage"
     assert logic.format_duration(90) == "rund 3 Monate"
     assert logic.format_duration(800) == "rund 2,2 Jahre"
+
+
+def entry(day, amount):
+    return {"day": day, "amount": amount}
+
+
+def test_longest_streak_survives_a_gap():
+    savings = [entry(date(2025, m, 1), 50) for m in (11, 12)] + [entry(date(2026, 1, 1), 50),
+               entry(date(2026, 2, 1), -10), entry(date(2026, 3, 1), 50)]
+    assert logic.longest_streak(savings) == 3                  # November bis Januar, über den Jahreswechsel
+    assert logic.longest_streak([]) == 0
+
+
+def test_pets_are_earned_by_saving():
+    def own(months):
+        savings = [entry(date(2026, m, 1), 1) for m in range(1, months + 1)]
+        return [pet["key"] for pet in logic.pets(savings) if pet["unlocked"]]
+    assert own(0) == []
+    assert own(1) == ["hamster"]
+    assert own(5) == ["hamster", "katze"]
+    assert own(12) == ["hamster", "katze", "hund", "drache"]
+
+
+def test_recap_year():
+    savings = [entry(date(2026, 5, 1), 100)]
+    assert logic.recap_year(date(2026, 12, 24), savings) == 2026
+    assert logic.recap_year(date(2027, 1, 10), savings) == 2026     # im Januar das alte Jahr
+    assert logic.recap_year(date(2027, 2, 1), savings) is None
+    assert logic.recap_year(date(2026, 12, 24), []) is None
+
+
+@pytest.mark.parametrize("nets, thoughtful, expected", [
+    ([10] * 6, 0, "marathon"),
+    ([10, -5, 10, 10, 10], 1, "comeback"),
+    ([10, 10], 1, "adlerauge"),
+    ([10, 100, 10], 0, "sprint"),
+    ([10], 0, "start"),
+    ([0, -20], 0, "start"),
+])
+def test_saver_type(nets, thoughtful, expected):
+    assert logic.saver_type(nets, thoughtful) == expected
+
+
+def test_year_recap():
+    savings = [entry(date(2025, 12, 1), 999), entry(date(2026, 1, 5), 100), entry(date(2026, 3, 5), 300),
+               entry(date(2026, 3, 9), -50)]
+    start = date(2026, 1, 1)
+    wishes = [make_wish(start), make_wish(start, date(2026, 2, 15), "skipped", 80.0),
+              make_wish(date(2025, 1, 1), date(2025, 3, 1), "skipped", 500.0)]       # altes Jahr
+    recap = logic.year_recap(2026, date(2026, 4, 2), savings, wishes)
+    assert [net for _, net in recap["months"]] == [100, 0, 250, 0]
+    assert (recap["saved"], recap["paid_in"], recap["months_plus"], recap["longest"]) == (350, 400, 2, 1)
+    assert recap["best"] == ("2026-03", 250)
+    assert (recap["thoughtful"], recap["skipped"], recap["skipped_total"]) == (1, 1, 80)
+    assert len(logic.year_recap(2025, date(2026, 1, 3), savings, [])["months"]) == 12
