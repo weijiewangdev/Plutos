@@ -1,4 +1,4 @@
-"""KI-Finanzassistent: Anbindung an die Claude API.
+"""KI-Finanzassistent: Anbindung an Claude, über einen API-Key oder über das eigene Abo (abo.py).
 
 Ablauf einer Frage:
 1. Die App packt den aktuellen Datenstand (aus db.py, berechnet mit logic.py)
@@ -19,6 +19,7 @@ from datetime import date
 import anthropic
 from dotenv import load_dotenv
 
+import abo
 import logic
 
 # Liest ANTHROPIC_API_KEY aus der Datei .env (falls vorhanden) in die Umgebungsvariablen.
@@ -45,7 +46,8 @@ Der jüngste Block gilt, ältere Blöcke im Verlauf sind überholt. Der Nutzer s
 nicht, sprich also von „deinen Daten in der App“. Das Vermögen ist die Summe aller erfassten \
 Werte (bei Sammlerstücken, Sneakern oder Autos Schätzwerte des Nutzers), das Nettovermögen \
 ist Vermögen minus Schulden. Die Kategorie-Anteile beziehen sich auf das Vermögen ohne Schulden. \
-Das Sparziel misst den Fortschritt am Nettovermögen.
+Das Spargeld ist das Geld auf Konten, im Depot und in Krypto minus Schulden. Nur das Spargeld zählt \
+für Level und Sparziel, denn Dinge wie Sneaker oder das Auto zu kaufen ist kein Sparen.
 
 ## Zahlen
 Jede Zahl in deiner Antwort muss aus <finanzdaten> oder aus einem Tool-Ergebnis stammen. \
@@ -78,7 +80,7 @@ TOOLS = [
     {
         "name": "berechne_monate_bis_betrag",
         "description": (
-            "Berechnet exakt, wie viele Monate es dauert, bis das aktuelle Nettovermögen des "
+            "Berechnet exakt, wie viele Monate es dauert, bis das aktuelle Spargeld des "
             "Nutzers einen Zielbetrag erreicht, wenn er jeden Monat eine feste Sparrate dazulegt. "
             "Gibt außerdem den fehlenden Betrag und den voraussichtlichen Monat zurück. "
             "Nennt der Nutzer keine Sparrate, nimm die gespeicherte aus <finanzdaten>. "
@@ -99,7 +101,7 @@ TOOLS = [
         "name": "berechne_noetige_sparrate",
         "description": (
             "Berechnet exakt, wie viel der Nutzer pro Monat sparen muss, damit sein aktuelles "
-            "Nettovermögen in einer bestimmten Anzahl Monate einen Zielbetrag erreicht. "
+            "Spargeld in einer bestimmten Anzahl Monate einen Zielbetrag erreicht. "
             "Rechne Jahre vorher in Monate um (2 Jahre = 24 Monate)."
         ),
         "strict": True,
@@ -131,19 +133,25 @@ def has_api_key():
     return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
 
 
+def uses_abo():
+    """True, wenn in der .env ASSISTENT_ZUGANG=abo steht. Sonst gilt der API-Key."""
+    return os.environ.get("ASSISTENT_ZUGANG", "").strip().lower() == "abo"
+
+
 def build_context(assets, debts, goal, today=None):
     """Baut den Datenstand, den Claude zu jeder Frage bekommt. Alle Zahlen kommen aus logic.py."""
     today = today or date.today()
     assets_total = logic.total_assets(assets)
-    total = logic.net_worth(assets, debts)
+    saved = logic.savings_total(assets, debts)  # zählt für Level und Sparziel
     by_category = logic.totals_by_category(assets)
-    level = logic.get_level(total)
+    level = logic.get_level(saved)
 
     context = {
         "stand": today.isoformat(),
         "vermoegen_eur": round(assets_total, 2),
         "schulden_eur": round(logic.total_debts(debts), 2),
-        "nettovermoegen_eur": round(total, 2),
+        "nettovermoegen_eur": round(logic.net_worth(assets, debts), 2),
+        "spargeld_eur": round(saved, 2),
         "level": f'{level["number"]} ({level["name"]})',
         "kategorien": [
             {
@@ -166,20 +174,20 @@ def build_context(assets, debts, goal, today=None):
     }
 
     if goal:
-        months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
+        months = logic.months_to_goal(saved, goal["target"], goal["monthly_rate"])
         context["sparziel"] = {
             "name": goal["name"],
             "zielbetrag_eur": round(goal["target"], 2),
             "monatliche_sparrate_eur": round(goal["monthly_rate"], 2),
-            "fehlender_betrag_eur": round(max(goal["target"] - total, 0), 2),
-            "fortschritt_prozent": round(logic.goal_progress(total, goal["target"]) * 100, 1),
+            "fehlender_betrag_eur": round(max(goal["target"] - saved, 0), 2),
+            "fortschritt_prozent": round(logic.goal_progress(saved, goal["target"]) * 100, 1),
             # None bedeutet: mit dieser Sparrate nie erreichbar
             "monate_bis_ziel": months,
             "voraussichtlich_erreicht_im": logic.target_month(months, today) if months else None,
             "zieldatum": None,
         }
         if goal.get("deadline"):
-            plan = logic.goal_plan(total, goal["target"], goal["monthly_rate"], goal["deadline"], today)
+            plan = logic.goal_plan(saved, goal["target"], goal["monthly_rate"], goal["deadline"], today)
             context["sparziel"]["zieldatum"] = {
                 "datum": goal["deadline"].isoformat(),
                 "monate_bis_datum": plan["months_left"],
@@ -197,7 +205,7 @@ def format_user_message(question, context):
     return f"<finanzdaten>\n{data}\n</finanzdaten>\n\n{question}"
 
 
-def run_tool(name, tool_input, current_net_worth, today=None):
+def run_tool(name, tool_input, current_savings, today=None):
     """Führt ein Tool aus. Gibt (ergebnis_dict, ist_fehler) zurück."""
     today = today or date.today()
     target = tool_input.get("zielbetrag_eur")
@@ -208,12 +216,12 @@ def run_tool(name, tool_input, current_net_worth, today=None):
         rate = tool_input.get("monatliche_sparrate_eur")
         if not isinstance(rate, (int, float)) or rate < 0:
             return {"fehler": "monatliche_sparrate_eur muss eine Zahl ab 0 sein."}, True
-        months = logic.months_to_goal(current_net_worth, target, rate)
+        months = logic.months_to_goal(current_savings, target, rate)
         result = {
-            "aktuelles_nettovermoegen_eur": round(current_net_worth, 2),
+            "aktuelles_spargeld_eur": round(current_savings, 2),
             "zielbetrag_eur": round(target, 2),
             "monatliche_sparrate_eur": round(rate, 2),
-            "fehlender_betrag_eur": round(max(target - current_net_worth, 0), 2),
+            "fehlender_betrag_eur": round(max(target - current_savings, 0), 2),
             "monate": months,
         }
         if months is None:
@@ -230,9 +238,9 @@ def run_tool(name, tool_input, current_net_worth, today=None):
         months = tool_input.get("monate")
         if not isinstance(months, int) or months < 1:
             return {"fehler": "monate muss eine ganze Zahl ab 1 sein."}, True
-        rate = logic.required_monthly_rate(current_net_worth, target, months)
+        rate = logic.required_monthly_rate(current_savings, target, months)
         result = {
-            "aktuelles_nettovermoegen_eur": round(current_net_worth, 2),
+            "aktuelles_spargeld_eur": round(current_savings, 2),
             "zielbetrag_eur": round(target, 2),
             "monate": months,
             "noetige_sparrate_eur": rate,
@@ -253,12 +261,14 @@ def ask(question, history, assets, debts, goal, client=None):
     Er wird nur verlängert, wenn die Anfrage geklappt hat. Bei einem Fehler bleibt er
     unverändert, damit kein halbes Gespräch zurückbleibt.
     """
+    if client is None and uses_abo():
+        return ask_with_abo(question, history, assets, debts, goal)
     if client is None:
         if not has_api_key():
             raise MissingApiKeyError()
         client = anthropic.Anthropic()  # liest ANTHROPIC_API_KEY aus der Umgebung
 
-    current = logic.net_worth(assets, debts)
+    current = logic.savings_total(assets, debts)
     context = build_context(assets, debts, goal)
     # Kopie des Verlaufs: Wir arbeiten darauf und übernehmen sie erst am Ende.
     messages = history + [{"role": "user", "content": format_user_message(question, context)}]
@@ -309,8 +319,25 @@ def ask(question, history, assets, debts, goal, client=None):
     return Answer(text or "Ich habe leider keine Antwort erhalten.", tool_calls)
 
 
+def ask_with_abo(question, history, assets, debts, goal, query=None):
+    """Wie ask(), aber über das eigene Claude-Abo. Die Tool-Schleife übernimmt hier das Agent SDK.
+
+    Der Verlauf merkt sich nur Fragen und Antworten. Den Datenstand hängen wir jedes Mal frisch an.
+    """
+    current = logic.savings_total(assets, debts)
+    message = format_user_message(question, build_context(assets, debts, goal))
+    text, calls = abo.ask(message, history, SYSTEM_PROMPT, TOOLS,
+                          lambda name, tool_input: run_tool(name, tool_input, current),
+                          MODEL, EFFORT, query=query)
+    text = (text or "").strip() or "Dazu kann ich leider nichts sagen. Frag mich gern etwas anderes. 🙂"
+    history += [{"role": "user", "content": question}, {"role": "assistant", "content": text}]
+    return Answer(text, calls)
+
+
 def friendly_error(error):
     """Übersetzt Fehler in eine verständliche Meldung für die Oberfläche."""
+    if isinstance(error, abo.AboError):
+        return str(error)
     if isinstance(error, MissingApiKeyError):
         return "Es ist kein API-Key gesetzt. Lege eine Datei .env mit ANTHROPIC_API_KEY=... an."
     if isinstance(error, anthropic.AuthenticationError):

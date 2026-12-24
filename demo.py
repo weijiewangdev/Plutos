@@ -11,7 +11,7 @@ from pathlib import Path
 import db
 import logic
 
-DEMO_DB_PATH = Path(__file__).parent / "demo.db"
+DEMO_DB_PATH = db.DATA_DIR / "demo.db"
 
 # (Name, Kategorie, Wert) – bunt gemischt, damit jede Ansicht etwas zu zeigen hat
 DEMO_ASSETS = [
@@ -29,11 +29,11 @@ DEMO_DEBTS = [
     ("Autokredit", "Kredit", 4_200),
     ("Handy-Ratenkauf", "Ratenkauf", 360),
 ]
-# Nettovermögen 21.110 € von 30.000 €: 70 %, also Meilensteine 25 und 50 % erreicht, 75 % offen
-DEMO_GOAL = ("Eigene Wohnung: Kaution und Möbel", 30_000, 400)
-# Zieldatum: in 20 Monaten. Mit 400 € im Monat dauert es 23 Monate, die Demo zeigt also,
-# wie die App eine höhere Sparrate (444,50 €) vorschlägt.
-DEMO_GOAL_MONTHS = 20
+# Spargeld 13.040 € von 20.000 €: 65 %, also Meilensteine 25 und 50 % erreicht, 75 % offen
+DEMO_GOAL = ("Eigene Wohnung: Kaution und Möbel", 20_000, 400)
+# Zieldatum: in 15 Monaten. Mit 400 € im Monat dauert es 18 Monate, die Demo zeigt also,
+# wie die App eine höhere Sparrate (464,00 €) vorschlägt.
+DEMO_GOAL_MONTHS = 15
 # Sparbuch der letzten Monate: (wie viele Monate zurück, Tag, Betrag, Notiz).
 # Vor 5 Monaten ging es ins Minus (neues Handy), seitdem jeden Monat im Plus: Serie von 5 Monaten.
 # Die Einträge sind nicht auf Konten gebucht, damit die Vermögenswerte oben unverändert bleiben.
@@ -88,7 +88,8 @@ def build_demo_database(path=DEMO_DB_PATH, today=None):
         db.add_saving(logic.month_start(today, -months_back).replace(day=day), amount, note, db_path=path)
 
     assets, debts, goal = db.get_assets(path), db.get_debts(path), db.get_goal(path)
-    streak = logic.saving_streak(db.get_savings(path), today)
+    savings = db.get_savings(path)
+    streak = logic.saving_streak(savings, today)
     net_worth = logic.net_worth(assets, debts)
     for day, value in demo_history(today, net_worth):
         db.save_snapshot(day, value, path)
@@ -96,6 +97,7 @@ def build_demo_database(path=DEMO_DB_PATH, today=None):
     # Kein Onboarding, und die schon erreichten Erfolge gelten als gefeiert, damit beim
     # Einschalten nicht alles auf einmal feiert. Was man beim Vorführen neu erreicht, wird gefeiert.
     db.set_setting("onboarding_done", True, path)
-    unlocked = [b["key"] for b in logic.get_badges(assets, debts, goal, streak["months"]) if b["unlocked"]]
+    unlocked = [b["key"] for b in logic.get_badges(assets, debts, goal, streak["months"], savings)
+                if b["unlocked"]]
     db.set_setting("achievements_seen",
-                   {"level": logic.get_level(net_worth)["number"], "badges": unlocked}, path)
+                   {"level": logic.get_level(logic.savings_total(assets, debts))["number"], "badges": unlocked}, path)

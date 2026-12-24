@@ -20,7 +20,8 @@ import home_scene
 import logic
 import theme
 
-st.set_page_config(page_title="LevelUp Finanzen", page_icon="🚀", layout="wide")
+st.set_page_config(page_title="LevelUp Finanzen", page_icon="🚀", layout="wide",
+                   initial_sidebar_state="collapsed")  # dort stehen nur Einstellungen
 
 # ---------------------------------------------------------------------------
 # Designsystem einbinden: erst die Variablen aus theme.py, dann das Stylesheet,
@@ -247,7 +248,9 @@ def save_new_asset(name, category, value):
         return False
     data.add_asset(name.strip(), category, value)
     # Den Toast merken wir uns in session_state, weil er beim Neustart (st.rerun) sonst verloren ginge.
-    st.session_state["flash"] = f"{logic.CATEGORIES[category]} {name.strip()} hinzugefügt! +XP"
+    # XP gibt es nur für Geld, das man spart, nicht für gekaufte Dinge (siehe logic.savings_total)
+    xp = " +XP" if category in logic.SAVING_CATEGORIES else ""
+    st.session_state["flash"] = f"{logic.CATEGORIES[category]} {name.strip()} hinzugefügt!{xp}"
     return True
 
 
@@ -328,7 +331,8 @@ def goal_dialog(goal=None):
     with st.form("goal_dialog_form"):
         fields = goal_form_fields(goal)
         submitted = st.form_submit_button("💾 Ziel speichern", type="primary", width="stretch")
-    st.caption("Als bereits gespart zählt dein aktuelles Nettovermögen (Vermögen minus Schulden).")
+    st.caption("Als gespart zählt dein Spargeld: Konten, Depot und Krypto minus Schulden. "
+               "Sneaker, Sammlerstücke und Auto zählen nicht dazu.")
     if submitted and save_goal_from_form(*fields):
         st.rerun()  # ist das Ziel schon erreicht, feiert das Abzeichen „Ziel erreicht“
 
@@ -452,6 +456,12 @@ def switch_demo_mode():
     st.session_state.pop("onboarding_step", None)
 
 
+def start_demo():
+    """Der Demo-Button in der Begrüßung legt einfach den Schalter in der Seitenleiste um."""
+    st.session_state["demo_mode"] = True
+    switch_demo_mode()
+
+
 with st.sidebar:
     st.markdown("### ⚙️ Einstellungen")
     st.toggle("🎬 Demo-Modus", key="demo_mode", on_change=switch_demo_mode,
@@ -489,12 +499,13 @@ debts = data.get_debts()
 goal = data.get_goal()
 assets_total = logic.total_assets(assets)  # nur Vermögenswerte, für Diagramm und Anteile
 debts_total = logic.total_debts(debts)
-total = logic.net_worth(assets, debts)     # Vermögen minus Schulden, für alles andere
-level = logic.get_level(total)
+total = logic.net_worth(assets, debts)     # Vermögen minus Schulden
+saved = logic.savings_total(assets, debts)  # nur Konten, Depot, Krypto minus Schulden: für Level und Sparziel
+level = logic.get_level(saved)
 today = date.today()
 savings = data.get_savings()                     # Sparbuch: Ein- und Auszahlungen
 streak = logic.saving_streak(savings, today)     # Monate in Folge gespart
-badges = logic.get_badges(assets, debts, goal, streak["months"])
+badges = logic.get_badges(assets, debts, goal, streak["months"], savings)
 
 # Verlauf: heutigen Stand festhalten (ein Wert pro Tag) und den letzten Stand davor holen.
 if assets or debts:
@@ -567,6 +578,8 @@ if "onboarding_step" in st.session_state or logic.needs_onboarding(
             )
             if st.button("Los geht's →", type="primary", width="stretch"):
                 go_to_step(2)
+            if not demo_mode:
+                st.button("🎬 Erst mal mit Beispieldaten ansehen", width="stretch", on_click=start_demo)
             if st.button("Überspringen", type="tertiary", width="stretch"):
                 finish_onboarding()
 
@@ -643,7 +656,7 @@ st.markdown(
 )
 
 tab_home, tab_savings, tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
-    ["🏠 Übersicht", "🐷 Sparen", "💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "🤖 Assistent"]
+    ["🏠 Übersicht", "🐷 Sparen", "💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "✨ Assistent"]
 )
 
 # ---------------------------------------------------------------------------
@@ -665,11 +678,14 @@ with tab_home:
     change = (change_text(total, previous_snapshot, today) if (assets or debts)
               else "Leg los, indem du dein Vermögen erfasst.")
     st.markdown(
-        f'<div class="hero">'
+        f'<div class="hero"><div>'
         f'<div class="hero-label">Nettovermögen</div>'
         f'<div class="hero-value">{logic.format_eur(total)}</div>'
         f'<div class="hero-change">{change}</div>'
-        f'<div class="hero-sub">{breakdown}</div></div>',
+        f'<div class="hero-sub">{breakdown}</div></div>'
+        + (f'<div class="hero-saved">🐷 Davon Spargeld<b>{logic.format_eur(saved)}</b>'
+           'zählt für Level und Sparziel</div>' if assets or debts else "")
+        + '</div>',
         unsafe_allow_html=True,
     )
 
@@ -694,7 +710,7 @@ with tab_home:
     upgrades = logic.room_upgrades(level["number"])
     if upgrades["next"]:
         next_level, next_emoji, next_name = upgrades["next"]
-        missing = logic.LEVELS[next_level - 1][0] - total  # Schwelle des Levels minus Nettovermögen
+        missing = logic.LEVELS[next_level - 1][0] - saved  # Schwelle des Levels minus Spargeld
         st.caption(f"🔓 Level {next_level} bringt neu ins Zimmer: {next_emoji} **{next_name}** "
                    f"(noch {logic.format_eur(missing)})")
     else:
@@ -710,8 +726,8 @@ with tab_home:
         debt_info = "1 offener Posten" if len(debts) == 1 else f"{len(debts)} offene Posten"
 
     if goal:
-        goal_progress = logic.goal_progress(total, goal["target"])
-        goal_months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
+        goal_progress = logic.goal_progress(saved, goal["target"])
+        goal_months = logic.months_to_goal(saved, goal["target"], goal["monthly_rate"])
         if goal_months == 0:
             goal_info = f"{html.escape(goal['name'])}: geschafft! 🏆"
         elif goal_months is None:
@@ -720,7 +736,7 @@ with tab_home:
             goal_info = f"{html.escape(goal['name'])}: noch {goal_months} Monate"
         # Mit Zieldatum: dazu, ob man im Plan liegt
         if goal["deadline"] and goal_months != 0:
-            plan = logic.goal_plan(total, goal["target"], goal["monthly_rate"], goal["deadline"], today)
+            plan = logic.goal_plan(saved, goal["target"], goal["monthly_rate"], goal["deadline"], today)
             if plan["on_track"]:
                 goal_info += " · auf Kurs ✓"
             elif plan["needed_rate"] is not None:
@@ -745,7 +761,7 @@ with tab_home:
                        bar_html(level["progress"])),
     ]
     # Ein CSS-Raster ordnet die Karten je nach Bildschirmbreite in 4, 2 oder 1 Spalte an.
-    st.markdown(f'<div class="stat-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="stat-wrap"><div class="stat-grid">{"".join(cards)}</div></div>', unsafe_allow_html=True)
 
     # --- Verlauf des Nettovermögens ------------------------------------------------
     # Die App speichert jeden Tag, an dem sie geöffnet wird, einen Wert (siehe save_snapshot oben).
@@ -783,11 +799,6 @@ with tab_home:
                                    line=dict(color=palette["bg"], width=1)),
                        hovertemplate="Rekord am %{x|%d.%m.%Y}: %{y:,.2f} €<extra></extra>"),
         ])
-        # Das Sparziel als gestrichelte Linie, aber nur wenn es nah genug ist. Sonst würde die
-        # Achse so weit gestreckt, dass die Kurve flach aussieht.
-        if goal and goal["target"] <= max(values) * 1.25:
-            fig.add_hline(y=goal["target"], line_dash="dot", line_color=palette["success"],
-                          annotation_text=f"🎯 {goal['name']}", annotation_position="top left")
         fig.update_layout(
             paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
             font=dict(color=palette["text"], family=theme.FONT_FAMILY),
@@ -803,9 +814,9 @@ with tab_home:
     st.markdown("#### ⭐ Dein Level")
     if level["next_threshold"] is None:
         xp_next = "Höchstes Level erreicht 🚀"
-        xp_scale = f"<span>{logic.format_eur(total)}</span>"
+        xp_scale = f"<span>{logic.format_eur(saved)}</span>"
     else:
-        xp_next = (f"noch <b>{logic.format_eur(level['next_threshold'] - total)}</b> bis Level "
+        xp_next = (f"noch <b>{logic.format_eur(level['next_threshold'] - saved)}</b> bis Level "
                    f"{level['number'] + 1} {level['next_emoji']} {level['next_name']}")
         xp_scale = (f"<span>{logic.format_eur(level['threshold'])}</span>"
                     f"<span>{logic.format_eur(level['next_threshold'])}</span>")
@@ -825,6 +836,8 @@ with tab_home:
         f'<span class="xp-next">{xp_next}</span></div>'
         f'<div class="xp-bar"><div style="width:{level["progress"] * 100:.1f}%"></div></div>'
         f'<div class="xp-scale">{xp_scale}</div>'
+        f'<div class="xp-note">Es zählt dein Spargeld: <b>{logic.format_eur(saved)}</b> auf Konten, im Depot '
+        'und in Krypto, minus Schulden. Sneaker, Sammlerstücke und Auto bringen keine XP.</div>'
         f'<div class="level-road">{"".join(steps)}</div></div>',
         unsafe_allow_html=True,
     )
@@ -897,7 +910,7 @@ with tab_savings:
         total_card = stat_card_html(
             "🐷", "Insgesamt gespart", f"{'−' if net_all < 0 else ''}{logic.format_eur(abs(net_all))}",
             f"seit {logic.month_label(min(by_month))} · {len(savings)} Einträge", "primary")
-        st.markdown(f'<div class="stat-grid three">{month_card}{streak_card}{total_card}</div>',
+        st.markdown(f'<div class="stat-wrap"><div class="stat-grid three">{month_card}{streak_card}{total_card}</div></div>',
                     unsafe_allow_html=True)
 
         # Diagramm der letzten 6 Monate: Einzahlungen nach oben, Entnahmen nach unten,
@@ -922,7 +935,8 @@ with tab_savings:
             paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
             font=dict(color=palette["text"], family=theme.FONT_FAMILY),
             margin=dict(t=10, b=10, l=10, r=10), height=280,
-            legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0),  # über dem Diagramm
+            # über dem Diagramm; feste Breite, sonst überlappen die Namen, bis die Schrift geladen ist
+            legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, entrywidth=100),
             yaxis=dict(gridcolor=palette["border"], zerolinecolor=palette["muted"], ticksuffix=" €"),
             separators=",.",  # deutsches Zahlenformat
         )
@@ -1082,9 +1096,9 @@ with tab_goal:
                        "🎯 Sparziel setzen", key="empty_goal_tab"):
             goal_dialog()
     else:
-        progress = logic.goal_progress(total, goal["target"])
-        months = logic.months_to_goal(total, goal["target"], goal["monthly_rate"])
-        milestones = logic.goal_milestones(total, goal["target"])
+        progress = logic.goal_progress(saved, goal["target"])
+        months = logic.months_to_goal(saved, goal["target"], goal["monthly_rate"])
+        milestones = logic.goal_milestones(saved, goal["target"])
         rate_text = logic.format_eur(goal["monthly_rate"])
 
         if section_header(f"🎯 {goal['name']}", "✏️ Ziel ändern", key="edit_goal"):
@@ -1092,7 +1106,7 @@ with tab_goal:
         # Ring links, Meilensteine rechts (auf dem Handy untereinander)
         st.markdown(
             f'<div class="goal-hero">{goal_ring_html(progress, milestones)}'
-            f'{milestones_html(milestones, total, goal["target"])}</div>',
+            f'{milestones_html(milestones, saved, goal["target"])}</div>',
             unsafe_allow_html=True,
         )
 
@@ -1109,7 +1123,7 @@ with tab_goal:
 
         # --- Zieldatum: Wie viel muss ich pro Monat sparen, um rechtzeitig fertig zu sein? ---
         if goal["deadline"] and months != 0:
-            plan = logic.goal_plan(total, goal["target"], goal["monthly_rate"], goal["deadline"], today)
+            plan = logic.goal_plan(saved, goal["target"], goal["monthly_rate"], goal["deadline"], today)
             deadline_text = logic.format_day(goal["deadline"])
             left = "1 Monat" if plan["months_left"] == 1 else f"{plan['months_left']} Monate"
             st.markdown("#### 🗓️ Dein Zieldatum")
@@ -1150,8 +1164,8 @@ with tab_goal:
 
         c1, c2 = st.columns(2)
         with c1:
-            card("Es fehlen noch", logic.format_eur(max(goal["target"] - total, 0)),
-                 f"{logic.format_eur(total)} von {logic.format_eur(goal['target'])}", compact=True)
+            card("Es fehlen noch", logic.format_eur(max(goal["target"] - saved, 0)),
+                 f"{logic.format_eur(saved)} von {logic.format_eur(goal['target'])}", compact=True)
         with c2:
             if months == 0:
                 card("Restdauer", "0 Monate", "Ziel erreicht", compact=True)
@@ -1172,8 +1186,8 @@ with tab_goal:
             new_rate = st.slider("Monatliche Sparrate", min_value=0.0, max_value=slider_max,
                                  value=current_rate, step=10.0, format="%.0f €",
                                  key=f"whatif_{current_rate}")
-            new_months = logic.months_to_goal(total, goal["target"], new_rate)
-            saved_months = logic.months_saved(total, goal["target"], current_rate, new_rate)
+            new_months = logic.months_to_goal(saved, goal["target"], new_rate)
+            saved_months = logic.months_saved(saved, goal["target"], current_rate, new_rate)
 
             if new_months is None:
                 tone, text = "warning", "Mit 0 € pro Monat kommst du nicht ans Ziel."
@@ -1267,11 +1281,18 @@ def pick_example():
 
 
 with tab_chat:
-    st.subheader("🤖 Dein Finanzassistent")
+    st.subheader("✨ Dein Finanzassistent")
     st.caption("Fragen zu deinen Zahlen in der App. Keine Anlageberatung. "
-               "Deine erfassten Daten werden dafür an die Claude API gesendet.")
+               "Deine erfassten Daten werden dafür an Claude (Anthropic) gesendet.")
 
-    key_missing = not assistant.has_api_key()
+    # Zwei Wege zu Claude: das eigene Abo (nur privat, siehe abo.py) oder ein API-Key
+    if assistant.uses_abo():
+        # Ob du angemeldet bist, prüfen wir nicht vorab (das dauert ein paar Sekunden). Fehlt der
+        # Login, kommt bei der ersten Frage die Anleitung dazu.
+        key_missing = False
+        st.caption("🔗 Über dein eigenes Claude-Abo. Fragen zählen gegen dein Abo-Limit.")
+    else:
+        key_missing = not assistant.has_api_key()
     if key_missing:
         st.warning(
             "**Kein API-Key gefunden.** So richtest du den Assistenten ein:\n\n"

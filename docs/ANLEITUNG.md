@@ -48,18 +48,18 @@ Fragen zu den eigenen Zahlen.
 > Sparen mehr Spaß macht. Das Spannendste ist der KI-Assistent über die Claude API: Er
 > rechnet nicht selbst, sondern ruft meine eigenen, getesteten Rechenfunktionen auf. So
 > erfindet die KI keine Zahlen. Er gibt auch bewusst keine Anlageberatung. Dazu gibt es
-> über 60 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
+> rund 100 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
 > Demo-Modus zum Vorführen.“
 
 ### Was die App kann
 
 | Bereich | Was man sieht und tut |
 |---|---|
-| 🏠 Übersicht | Nettovermögen groß, Veränderung seit gestern, vier Kennzahl-Karten, Level-Leiste, Abzeichen |
+| 🏠 Übersicht | Nettovermögen groß, daneben das Spargeld, Veränderung seit gestern, vier Kennzahl-Karten, Level-Leiste, Abzeichen |
 | 💰 Vermögen | Einträge in 8 Kategorien, Donut-Diagramm, Kategorie-Kacheln, Bearbeiten und Löschen |
 | 💳 Schulden | Kredite, Ratenkäufe usw., ebenfalls bearbeiten und löschen |
 | 🎯 Sparziel | Fortschrittsring, Meilensteine bei 25/50/75 %, Zielmonat, „Was wäre, wenn“-Regler |
-| 🤖 Assistent | Chat mit Claude, Beispielfragen, Anzeige der Rechnungen, die gelaufen sind |
+| ✨ Assistent | Chat mit Claude, Beispielfragen, Anzeige der Rechnungen, die gelaufen sind |
 | Seitenleiste | Demo-Modus mit Beispieldaten, Hinweis auf Hell/Dunkel |
 | Erster Start | Onboarding in drei Schritten |
 
@@ -127,6 +127,7 @@ Aufgaben der anderen. Das nennt man *Separation of Concerns*.
 | `db.py` | Lesen und Schreiben in der Datenbank | Streamlit, KI |
 | `logic.py` | Alle Rechnungen (Nettovermögen, Monate bis zum Ziel, Level …) | Streamlit, Datenbank, KI |
 | `assistant.py` | Gespräch mit Claude, Rechen-Tools | Streamlit |
+| `abo.py` | Zweiter Weg zu Claude über das eigene Abo (nur privat, Teil 6) | Streamlit, Rechenlogik |
 | `home_scene.py` | Das Pixel-Zimmer: Grafik und Klicks (Teil 3) | Datenbank, KI |
 | `theme.py` | Design-Tokens: Farben, Abstände, Schriften | allem anderen |
 | `styles/app.css` | Gestaltung der eigenen Bausteine, nur mit Tokens | Python |
@@ -370,16 +371,17 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 | Funktion | Was sie macht | Beispiel |
 |---|---|---|
 | `net_worth(assets, debts)` | Vermögen minus Schulden, kann negativ sein | 25.670 − 4.560 = 21.110 |
-| `months_to_goal(current, target, rate)` | Monate bis zum Ziel, **aufgerundet** | 8.890 € fehlen, 400 €/Monat → 23 |
+| `savings_total(assets, debts)` | Spargeld: Bankkonto, Depot und Krypto minus Schulden | 17.600 − 4.560 = 13.040 |
+| `months_to_goal(current, target, rate)` | Monate bis zum Ziel, **aufgerundet** | 6.960 € fehlen, 400 €/Monat → 18 |
 | `required_monthly_rate(...)` | Nötige Sparrate, auf den Cent aufgerundet | |
 | `goal_progress(current, target)` | Fortschritt zwischen 0 und 1 | |
 | `goal_milestones(...)` | 25/50/75 % mit Betrag und „erreicht?“ | |
 | `months_saved(...)` | Wie viel früher man mit einer anderen Rate am Ziel ist | für den „Was wäre, wenn“-Regler |
-| `get_level(value)` | Level 1 bis 7 und Fortschritt zum nächsten | 21.110 € → Level 4 „Vermögens-Ninja“ |
+| `get_level(value)` | Level 1 bis 7 und Fortschritt zum nächsten | 13.040 € Spargeld → Level 4 „Vermögens-Ninja“ |
 | `get_badges(...)` | Die 7 Abzeichen und ob sie freigeschaltet sind | |
 | `savings_by_month(savings)` | Sparbuch pro Monat: rein, raus, Saldo | +400 und −150 im Nov → Saldo 250 |
 | `months_until(today, deadline)` | Monatsraten bis zum Zieldatum | 17.11.2026 → 1.7.2028: 20 |
-| `goal_plan(...)` | Nötige Rate, „auf Kurs?“, Monate zu spät | 8.890 € in 20 Monaten → 444,50 €; mit 400 € 3 Monate zu spät |
+| `goal_plan(...)` | Nötige Rate, „auf Kurs?“, Monate zu spät | 6.960 € in 15 Monaten → 464,00 €; mit 400 € 3 Monate zu spät |
 | `average_monthly_saving(savings, today)` | Schnitt laut Sparbuch, letzte 3 abgeschlossene Monate | |
 | `history_in_range(history, today, days)` | Tageswerte der letzten n Tage | 30 Tage mit heute → ab vor 29 Tagen |
 | `history_summary(points)` | Veränderung, Rekord, Anzahl Tage; `None` unter 2 Punkten | |
@@ -402,7 +404,14 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 
 ### Level-System
 
-| Level | ab Nettovermögen | Name |
+**Warum das Level am Spargeld hängt:** Anfangs zählte das ganze Nettovermögen. Dann hätte ein
+Sneaker-Eintrag für 5.000 € das Level erhöht, und die App hätte Leute zum Geldausgeben motiviert.
+Jetzt zählen nur Bankkonto, Depot und Krypto minus Schulden. Kaufst du Sneaker vom Konto, bleibt
+das Nettovermögen gleich, aber dein Spargeld sinkt. Der Test
+`test_buying_sneakers_never_gives_a_reward` sichert das ab. Auch die Abzeichen passen dazu:
+„Notgroschen“ (1.000 € auf dem Bankkonto) und „Monatsziel“ (Sparrate in einem Monat geschafft).
+
+| Level | ab Spargeld | Name |
 |---|---|---|
 | 1 | 0 € | 🐣 Sparschwein-Rookie |
 | 2 | 1.000 € | 🪙 Münzsammler |
@@ -422,7 +431,7 @@ Das ist der Teil, über den du im Gespräch am meisten erzählen kannst.
 
 Sprachmodelle sind gut im Formulieren, aber beim Rechnen nicht verlässlich. Sie können
 eine plausibel klingende, aber falsche Zahl nennen („Halluzination“). In einer Finanz-App
-ist das gefährlich: Zeigt der Chat 22 Monate und das Dashboard 23, vertraut niemand mehr der App.
+ist das gefährlich: Zeigt der Chat 17 Monate und das Dashboard 18, vertraut niemand mehr der App.
 
 ### Die Lösung: Tool Use (Funktionsaufrufe)
 
@@ -448,11 +457,11 @@ app.py ──► assistant.ask()
               │  Antwort: „Ich möchte berechne_monate_bis_betrag aufrufen,
               │            mit zielbetrag_eur=50000, monatliche_sparrate_eur=400“
               ▼
-         run_tool(): rechnet mit logic.months_to_goal  →  {"monate": 73, …}
+         run_tool(): rechnet mit logic.months_to_goal  →  {"monate": 93, …}
               │
               ▼  Ergebnis zurück an Claude
          Claude API
-              │  Antwort: „Mit deiner Sparrate von 400 € brauchst du noch 73 Monate …“
+              │  Antwort: „Mit deiner Sparrate von 400 € brauchst du noch 93 Monate …“
               ▼
 app.py zeigt die Antwort + aufklappbar „So hat die App gerechnet“
 ```
@@ -486,6 +495,18 @@ damit eine Frage nie endlos Rechenaufrufe (und Kosten) erzeugt.
 - **Modellwahl:** `claude-sonnet-5-5` statt des größten Modells, weil es für diese Aufgabe
   reicht und etwa die Hälfte kostet. Eine typische Kosten-Nutzen-Abwägung.
 - **Ohne API-Key** ist der Chat deaktiviert und zeigt eine Anleitung, statt abzustürzen.
+
+### Zwei Wege zu Claude: API-Key oder eigenes Abo
+
+Normalerweise spricht die App über einen **API-Key** mit Claude, bezahlt wird pro Frage. Mit
+`ASSISTENT_ZUGANG=abo` in der `.env` läuft der Chat stattdessen über dein **eigenes Claude-Abo**.
+Dafür startet `abo.py` mit dem *Claude Agent SDK* im Hintergrund Claude Code, wo du angemeldet bist.
+
+- Das SDK könnte auch Dateien lesen und Befehle ausführen. Das ist abgeschaltet (`tools=[]`),
+  Claude bekommt nur die beiden Rechen-Tools.
+- Datenkontext, Systemprompt und Rechnungen sind dieselben wie beim API-Weg.
+- **Nur für dich privat:** Anthropic erlaubt Entwicklern nicht, ihren Nutzern einen
+  claude.ai-Login anzubieten. Für ein Produkt braucht es den API-Key.
 
 ---
 
@@ -544,6 +565,7 @@ wurden. Dass man die eigene Arbeit kritisch prüft, ist im Gespräch ein starkes
 | `test_logic.py` | Alle Rechnungen inkl. Randfälle (Sparrate 0, Ziel erreicht, negatives Nettovermögen) |
 | `test_db.py` | Speichern, Lesen, Ändern, Löschen in einer frischen Test-Datenbank; Ablehnen negativer Beträge |
 | `test_assistant.py` | Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem **simulierten** Claude |
+| `test_abo.py` | Zugang über das Claude-Abo mit einem **simulierten** Agent SDK |
 | `test_theme.py` | `config.toml` passt zu `theme.py`, keine festen Farben im CSS, Kontrast nach WCAG |
 | `test_demo.py` | Beispieldaten sind vollständig und berühren nie die echte Datenbank |
 
@@ -558,8 +580,9 @@ geben `ask()` einen nachgebauten Client, der vorgegebene Antworten liefert. So l
 Tests ohne Internet, ohne Kosten und immer gleich. Dass das geht, liegt daran, dass `ask()`
 den Client als Parameter annimmt (`client=None`). Das nennt man *Dependency Injection*.
 
-**Ehrlich bleiben:** Mit der echten Claude API ist der Assistent noch nicht getestet, dafür
-braucht es einen API-Key in der `.env`.
+**Ehrlich bleiben:** Mit echten Antworten von Claude ist der Assistent noch nicht getestet, dafür
+braucht es einen API-Key oder den Login mit deinem Abo. Hast du das eingerichtet, stell ihm ein
+paar Fragen und streich diesen Absatz.
 
 ---
 
@@ -574,7 +597,8 @@ braucht es einen API-Key in der `.env`.
 | Ungültige Werte (negativ, leer) | Prüfung im Formular **und** `CHECK`-Regeln in der Datenbank |
 | Demo überschreibt echte Daten | Eigene Datei `demo.db`, `Database`-Objekt, Test dafür |
 | KI gibt Anlageberatung | Verbot im Systemprompt, Hinweis „Keine Anlageberatung“ im Chat |
-| Daten gehen an einen Dienstleister | Der Chat sagt offen: „Deine erfassten Daten werden dafür an die Claude API gesendet.“ Ohne Key wird nichts gesendet |
+| Daten gehen an einen Dienstleister | Der Chat sagt offen: „Deine erfassten Daten werden dafür an Claude (Anthropic) gesendet.“ Ohne eine Frage im Chat wird nichts gesendet |
+| Andere im selben WLAN öffnen die App | `address = "localhost"` in `.streamlit/config.toml`: nur auf deinem Rechner erreichbar |
 
 **Datenschutz-Gedanke (DSGVO):** Die Daten bleiben lokal auf dem Rechner. Nur wenn man
 den Assistenten benutzt, gehen die erfassten Zahlen an die API. Das steht transparent im
@@ -680,7 +704,7 @@ Der Gesprächsverlauf bleibt sauber, weil er nur bei Erfolg übernommen wird. De
 App funktioniert ohne KI ganz normal.
 
 **5. „Wie haben Sie die Qualität sichergestellt?“**
-→ Über 60 automatische Tests mit pytest, darunter Randfälle und eine simulierte KI. Nach
+→ Rund 100 automatische Tests mit pytest, darunter Randfälle und eine simulierte KI. Nach
 jedem Schritt Prüfung im Browser, auch auf Handybreite und in beiden Farbvarianten. Und ein
 eigenes Design-Review.
 
@@ -717,7 +741,8 @@ es −3.000 €. Die App zeigt das ehrlich an; der Level-Balken bleibt dann leer
 **12. „Warum Gamification?“**
 → Sparen ist für viele junge Leute abstrakt und langweilig. Level, Abzeichen und
 Meilensteine geben kleine Erfolgserlebnisse auf dem Weg. Gefeiert wird jeder Erfolg nur
-einmal, damit es nicht nervt.
+einmal, damit es nicht nervt. Belohnt wird nur Spargeld, nicht Besitz: Sonst würde die App zum
+Kaufen motivieren. Diesen Fehler hatte die erste Version, und ich habe ihn selbst gefunden.
 
 ---
 

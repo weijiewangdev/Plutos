@@ -35,6 +35,11 @@ violetColor = "#7C3AED"
 [browser]
 gatherUsageStats = false
 
+# Nur auf diesem Rechner erreichbar. Ohne diese Zeile könnte jeder im selben WLAN die App
+# (und damit deine Finanzdaten) öffnen, denn sie hat kein Passwort.
+[server]
+address = "localhost"
+
 # Ansicht für Nutzer statt für Entwickler: Kein "Deploy"-Button und keine Entwickler-Einträge
 # im Menü oben rechts. Das Menü selbst bleibt, dort wählt man Hell oder Dunkel.
 [client]

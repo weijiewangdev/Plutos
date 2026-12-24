@@ -30,10 +30,11 @@ def test_context_contains_debts_and_net_worth():
     assert ctx["schulden_eur"] == 620.0
     assert ctx["nettovermoegen_eur"] == 4500.0
     assert ctx["schulden"] == [{"name": "Handy", "art": "Ratenkauf", "betrag_eur": 620.0}]
-    # Sparziel rechnet mit dem Nettovermögen: 7500 / 250 = 30 Monate
-    assert ctx["sparziel"]["fehlender_betrag_eur"] == 7500.0
-    assert ctx["sparziel"]["monate_bis_ziel"] == 30
-    assert ctx["sparziel"]["voraussichtlich_erreicht_im"] == "Mai 2029"
+    # Sparziel rechnet mit dem Spargeld (ohne Sneaker): 7920 / 250 = 31,68, also 32 Monate
+    assert ctx["spargeld_eur"] == 4080.0
+    assert ctx["sparziel"]["fehlender_betrag_eur"] == 7920.0
+    assert ctx["sparziel"]["monate_bis_ziel"] == 32
+    assert ctx["sparziel"]["voraussichtlich_erreicht_im"] == "Juli 2029"
 
 
 def test_category_shares_add_up_to_100_percent_despite_debts():
@@ -79,6 +80,7 @@ def test_unknown_tool_lists_valid_names():
 
 
 def test_missing_api_key(monkeypatch):
+    monkeypatch.delenv("ASSISTENT_ZUGANG", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(assistant.MissingApiKeyError) as error:
         assistant.ask("Hallo", [], ASSETS, DEBTS, GOAL)
@@ -118,7 +120,7 @@ def test_tool_loop_sends_python_result_back_to_claude():
     assert '"nettovermoegen_eur": 4500.0' in first["messages"][0]["content"]
     tool_result = second["messages"][2]["content"][0]
     assert tool_result["tool_use_id"] == "tu_1"
-    assert json.loads(tool_result["content"])["monate"] == 182  # mit Schulden gerechnet
+    assert json.loads(tool_result["content"])["monate"] == 184  # 45.920 / 250, mit Schulden und ohne Sneaker
 
 
 def test_history_unchanged_after_error():
@@ -140,11 +142,11 @@ def test_refusal_gives_friendly_text():
 
 
 def test_context_contains_deadline_plan():
-    # 7.500 € fehlen, bis 1. Mai 2027 sind es 6 Monate: 1.250 € pro Monat nötig
+    # 7.920 € fehlen, bis 1. Mai 2027 sind es 6 Monate: 1.320 € pro Monat nötig
     goal = {**GOAL, "deadline": date(2027, 5, 1)}
     deadline = assistant.build_context(ASSETS, DEBTS, goal, today=TODAY)["sparziel"]["zieldatum"]
     assert deadline["datum"] == "2027-05-01"
     assert deadline["monate_bis_datum"] == 6
-    assert deadline["noetige_sparrate_eur"] == 1250.0
+    assert deadline["noetige_sparrate_eur"] == 1320.0
     assert deadline["im_plan"] is False
     assert assistant.build_context(ASSETS, DEBTS, GOAL, today=TODAY)["sparziel"]["zieldatum"] is None

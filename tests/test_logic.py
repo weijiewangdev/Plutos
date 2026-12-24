@@ -125,11 +125,45 @@ def unlocked_keys(assets, debts, goal):
     return {b["key"] for b in logic.get_badges(assets, debts, goal) if b["unlocked"]}
 
 
-def test_badges_use_net_worth():
+def test_savings_total_ignores_things_you_bought():
+    assert logic.savings_total(ASSETS, []) == 4700.0          # ohne die Sneaker
+    assert logic.savings_total(ASSETS, DEBTS) == 3700.0
+    assert logic.savings_total([], DEBTS) == -1000.0
+
+
+def test_buying_sneakers_never_gives_a_reward():
+    goal = {"name": "Ziel", "target": 9_400.0, "monthly_rate": 100.0}   # vorher genau 50 %
+    # 300 € vom Girokonto für neue Sneaker ausgegeben: Nettovermögen gleich, Spargeld kleiner
+    after = [{**a, "value": a["value"] - 300} if a["name"] == "Giro" else a for a in ASSETS]
+    after.append({"name": "Neue Sneaker", "category": "Sneaker", "value": 300.0})
+    assert logic.net_worth(after, []) == logic.net_worth(ASSETS, [])
+    assert logic.savings_total(after, []) == logic.savings_total(ASSETS, []) - 300
+    assert unlocked_keys(after, [], goal) < unlocked_keys(ASSETS, [], goal)
+    # Nur etwas Teures einzutragen bringt weder Spargeld noch ein zusätzliches Abzeichen
+    car = ASSETS + [{"name": "Auto", "category": "Auto", "value": 50_000.0}]
+    assert logic.savings_total(car, []) == logic.savings_total(ASSETS, [])
+    assert unlocked_keys(car, [], goal) == unlocked_keys(ASSETS, [], goal)
+
+
+def test_emergency_fund_and_month_goal_badges():
     goal = {"name": "Ziel", "target": 8000.0, "monthly_rate": 100.0}
-    assert "halfway" in unlocked_keys(ASSETS, [], goal)           # 5000 / 8000 = 62,5 %
+    assert "emergency_fund" in unlocked_keys(ASSETS, [], None)
+    assert "emergency_fund" not in unlocked_keys([{"category": "Depot", "value": 5000.0}], [], None)
+
+    def month_goal(goal, *entries):
+        badges = logic.get_badges([], [], goal, savings=entries)
+        return next(b["unlocked"] for b in badges if b["key"] == "month_goal")
+    assert month_goal(goal, saving(date(2026, 10, 1), 60), saving(date(2026, 10, 9), 40))
+    assert not month_goal(goal, saving(date(2026, 10, 1), 100), saving(date(2026, 10, 9), -1))
+    assert not month_goal({**goal, "monthly_rate": 0}, saving(date(2026, 10, 1), 100))
+    assert not month_goal(None, saving(date(2026, 10, 1), 100))
+
+
+def test_badges_use_savings_total():
+    goal = {"name": "Ziel", "target": 8000.0, "monthly_rate": 100.0}
+    assert "halfway" in unlocked_keys(ASSETS, [], goal)           # 4700 / 8000 = 58,75 %
     big_debt = [{"name": "Kredit", "category": "Kredit", "amount": 2000.0}]
-    assert "halfway" not in unlocked_keys(ASSETS, big_debt, goal)  # 3000 / 8000 = 37,5 %
+    assert "halfway" not in unlocked_keys(ASSETS, big_debt, goal)  # 2700 / 8000 = 33,75 %
 
 
 def test_every_badge_has_text_and_hint():

@@ -2,7 +2,8 @@
 
 Eine gamifizierte Finanz-App für junge Anleger, gebaut mit Python und Streamlit.
 Du erfasst dein Vermögen, siehst, wie es sich auf Kategorien verteilt, setzt dir ein
-Sparziel und steigst dabei Level auf und sammelst Abzeichen.
+Sparziel und steigst dabei Level auf und sammelst Abzeichen. Belohnt wird nur echtes Sparen:
+Neue Sneaker machen dein Zimmer voller, bringen aber kein höheres Level.
 
 ## Screenshots
 
@@ -67,9 +68,10 @@ Tab Vermögen (der Button öffnet ein Fenster zum Anlegen), „Noch kein Sparzie
 
 ## Demo-Modus (zum Vorführen)
 
-In der Seitenleiste schaltet **🎬 Demo-Modus** realistische Beispieldaten ein: neun
+Beim ersten Start führt der Button **„🎬 Erst mal mit Beispieldaten ansehen“** direkt in die Demo.
+Sonst schaltet in der Seitenleiste (oben links aufklappen) **🎬 Demo-Modus** realistische Beispieldaten ein: neun
 Vermögenswerte in acht Kategorien (vom ETF-Sparplan bis zur Jeansjacke), ein Autokredit und
-ein Ratenkauf, ein Sparziel bei 70 % mit Zieldatum in 20 Monaten (knapp verfehlt, damit
+ein Ratenkauf, ein Sparziel bei 65 % mit Zieldatum in 15 Monaten (knapp verfehlt, damit
 man den Vorschlag einer höheren Sparrate sieht), ein Verlauf des Nettovermögens über ein halbes Jahr
 (mit Kursrutsch), ein Sparbuch über sechs Monate mit einer Serie von
 5 Monaten, Level 4 und 6 von 7 Abzeichen. Seit gestern gibt es
@@ -96,11 +98,12 @@ Der erste Tab **🏠 Übersicht** zeigt auf einen Blick:
 
 - **Nettovermögen** groß im Kopfbereich, mit der **Veränderung** seit dem letzten Tag, an dem
   die App geöffnet wurde (z. B. „▲ +500,00 € (+12,5 %) seit gestern“), und der Aufteilung
-  in Vermögen und Schulden
+  in Vermögen und Schulden. Rechts daneben steht das **Spargeld**, das für Level und Sparziel zählt
 - vier einheitliche Karten (Icon, Titel, Wert, Zusatzinfo): **Vermögen**, **Schulden**,
   **Sparziel-Fortschritt** und **Level**, jeweils mit eigener Akzentfarbe aus dem Designsystem
-- Die Karten stehen auf dem Desktop zu viert nebeneinander, auf dem Tablet zu zweit und
-  auf dem Handy untereinander (CSS-Raster mit festen Stufen in `styles/app.css`)
+- Die Karten stehen je nach Platz zu viert, zu zweit oder untereinander. Entscheidend ist die
+  Breite des Inhaltsbereichs, nicht die des Fensters (CSS-Container-Abfragen in
+  `styles/app.css`), deshalb passt es auch mit offener Seitenleiste
 
 Darunter steht **🏠 Dein Zimmer**, ein Pixel-Art-Zimmer mit deiner Figur. Jedes Möbelstück
 steht für einen Teil deines Vermögens:
@@ -139,6 +142,9 @@ steht für einen Teil deines Vermögens:
 
 Danach folgt die Gamification:
 
+- **Es zählt dein Spargeld:** Bankkonto, Depot und Krypto minus Schulden (`logic.savings_total`).
+  Früher zählte das ganze Nettovermögen. Dann hätte ein teurer Sneaker-Eintrag das Level erhöht,
+  und eine Spar-App hätte Konsum belohnt
 - **XP-Leiste** zum nächsten Level mit „noch X € bis Level Y“ und allen sieben Level als
   Stufen (erreicht, aktuell hervorgehoben, noch offen in Grau)
 - **Abzeichen-Galerie:** freigeschaltete Abzeichen farbig mit Leuchten, gesperrte grau
@@ -164,8 +170,6 @@ Nettovermögens**:
 - Zeitraum wählbar: **30 Tage, 6 Monate, 1 Jahr oder alles**
 - Darüber steht die Veränderung im Zeitraum und der **Rekord** (höchster Stand mit Datum),
   im Diagramm als ⭐ markiert
-- Liegt das Sparziel in Reichweite, erscheint es als gestrichelte Linie. Ist es weit weg,
-  bleibt es weg, sonst würde die Kurve flach gedrückt
 - Es gibt nur Werte für Tage, an denen die App geöffnet wurde; Lücken verbindet die Linie.
   Am ersten Tag steht statt der Kurve ein kurzer Hinweis
 - Achsen im deutschen Format (`21.000 €`, `01.11.`)
@@ -195,9 +199,10 @@ wann Geld dazukommt oder rausgeht.
 
 ## Funktionen (Etappe 2): KI-Finanzassistent
 
-- Neuer Tab **🤖 Assistent** mit Chat. Fragen in normaler Sprache, z. B.
+- Neuer Tab **✨ Assistent** mit Chat. Fragen in normaler Sprache, z. B.
   „Wie lange brauche ich noch bis 50.000 €?“ oder „Wie ist mein Vermögen verteilt?“
-- Läuft über die Claude API (Modell `claude-sonnet-5-5`, Python-SDK `anthropic`)
+- Läuft über die Claude API (Modell `claude-sonnet-5-5`, Python-SDK `anthropic`) oder, nur für
+  dich privat, über dein eigenes Claude-Abo (siehe [Einrichten](#assistent-einrichten))
 - Claude bekommt zu jeder Frage den aktuellen Datenstand aus der App
 - **Alle Zahlen rechnet `logic.py`**, nicht das Sprachmodell. Unter jeder Antwort zeigt
   „🧮 So hat die App gerechnet“, welche Rechnung gelaufen ist
@@ -216,13 +221,23 @@ wann Geld dazukommt oder rausgeht.
   Vermögenswert bearbeiten (✏️) und löschen (🗑️)
 - **Nettovermögen = Vermögen − Schulden**, angezeigt auf der Startseite. Der Schulden-Tab
   zeigt, was offen ist und wie hoch das Nettovermögen ohne Schulden wäre. Es kann auch negativ sein
-- Level, Sparziel-Fortschritt, Restdauer und Abzeichen rechnen mit dem Nettovermögen;
+- Schulden senken auch das Spargeld und damit Level, Sparziel-Fortschritt und Restdauer;
   das Diagramm und die Kategorie-Anteile zeigen das Vermögen ohne Schulden
 - Der Assistent kennt die Schulden und unterscheidet Vermögen und Nettovermögen
 - Der Assistent nutzt jetzt `claude-sonnet-5-5` statt Opus (etwa halbe Kosten pro Token)
 - Automatische Tests mit `pytest` (siehe unten)
 
-## API-Key einrichten
+## Assistent einrichten
+
+Es gibt zwei Wege. Ohne einen davon funktioniert der Rest der App ganz normal.
+
+| | API-Key | Eigenes Claude-Abo |
+|---|---|---|
+| Für wen | alle, auch wenn andere die App nutzen | nur du selbst, auf deinem Rechner |
+| Kosten | pro Frage, über die Claude Console | keine Extra-Rechnung, zählt gegen dein Abo-Limit |
+| Technik | `anthropic` (Claude API) | `claude-agent-sdk` (Claude Code im Hintergrund) |
+
+### Weg 1: API-Key (Standard)
 
 1. Erstelle einen API-Key unter https://platform.claude.com/settings/keys
 2. Kopiere `.env.example` nach `.env` und trage den Key ein:
@@ -233,6 +248,26 @@ wann Geld dazukommt oder rausgeht.
 
 `.env` steht in `.gitignore` und kommt nie ins Repo. Ohne Key funktioniert die App
 ganz normal, nur der Assistent zeigt dann eine Anleitung, und Eingabefeld und Chips sind gesperrt.
+
+### Weg 2: eigenes Claude-Abo (nur privat)
+
+1. Einmal anmelden (im Projektordner, der Login öffnet sich im Browser):
+   ```powershell
+   .venv\Lib\site-packages\claude_agent_sdk\_bundled\claude.exe auth login
+   ```
+2. In der `.env` diese Zeile eintragen:
+   ```
+   ASSISTENT_ZUGANG=abo
+   ```
+3. App neu starten
+
+Die App sieht dein Passwort nie; den Login verwaltet Claude Code selbst. Ein vorhandener API-Key
+wird in diesem Modus nicht benutzt. Claude darf dabei nur die beiden Rechen-Tools der App aufrufen,
+keine Dateien lesen und keine Befehle ausführen.
+
+**Wichtig:** Das ist nur für dich gedacht. Laut
+[Anthropic](https://code.claude.com/docs/en/legal-and-compliance) dürfen Entwickler ihren Nutzern
+keinen claude.ai-Login anbieten. Sobald andere die App benutzen, gilt Weg 1.
 
 **Datenschutz:** Wenn du den Assistenten nutzt, werden deine erfassten Vermögenswerte
 und Schulden (jeweils Name, Kategorie, Betrag), dein Sparziel und deine Frage an die Claude API von Anthropic
@@ -262,7 +297,8 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Die App öffnet sich unter http://localhost:8501.
+Die App öffnet sich unter http://localhost:8501. Sie ist nur auf deinem Rechner erreichbar, nicht
+im WLAN, weil sie kein Passwort hat (`address = "localhost"` in `.streamlit/config.toml`).
 
 ## Tests
 
@@ -278,6 +314,8 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
   Beträge und das Nachrüsten der Schulden-Tabelle in einer alten Datenbank
 - `test_assistant.py`: Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem
   simulierten Claude statt der echten API
+- `test_abo.py`: Zugang über das Claude-Abo mit einem simulierten Agent SDK: Verlauf, erlaubte
+  Tools, Fehlermeldungen
 - `test_theme.py`: Designsystem, `config.toml` und CSS passen zusammen
 - `test_demo.py`: Beispieldaten sind vollständig (Kategorien, Kredit, Sparziel, Abzeichen),
   starten jedes Mal frisch und berühren nie die echte Datenbank; `db.Database` bleibt an
@@ -374,10 +412,11 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |
+| `abo.py` | Zweiter Weg zu Claude: über das eigene Abo mit dem Claude Agent SDK, nur für private Nutzung |
 | `theme.py` | Designsystem: Farben, Schrift, Abstände, Radien, Schatten als Tokens |
 | `styles/app.css` | Zentrales Stylesheet, benutzt nur die Tokens als CSS-Variablen |
 | `.streamlit/config.toml` | Theme für Streamlits eigene Bausteine (Werte aus `theme.py`) |
-| `.env.example` | Vorlage für die `.env`-Datei mit dem API-Key |
+| `.env.example` | Vorlage für die `.env`-Datei mit API-Key oder Abo-Schalter |
 | `docs/` | [Anleitung zum Projekt](docs/ANLEITUNG.md), Design-Review und Screenshots für dieses README |
 
 Die Python-Dateien sind bewusst getrennt: `app.py` weiß nichts von SQL oder der API,
@@ -422,10 +461,11 @@ Claude formuliert die Antwort mit genau diesen Zahlen
 - **Vermögen** = Summe aller erfassten Werte.
 - **Nettovermögen** = Vermögen − Schulden. Es kann negativ sein.
 - **Kategorie-Anteile** beziehen sich auf das Vermögen ohne Schulden, damit sie zusammen 100 % ergeben.
-- **Bereits gespart** für das Sparziel = aktuelles Nettovermögen.
-- **Monate bis zum Ziel** = (Ziel − Nettovermögen) ÷ Sparrate, **aufgerundet**.
-  Beispiel: 5.120 € Vermögen, 620 € Schulden, Ziel 12.000 €, 250 € pro Monat
-  → 7.500 € fehlen → 7.500 ÷ 250 = **30 Monate**.
+- **Spargeld** = Bankkonto + Depot + Krypto − Schulden. Sneaker, Sammlerstücke, Kleidung und Auto
+  zählen nicht. Danach richten sich Level, Abzeichen und Sparziel.
+- **Monate bis zum Ziel** = (Ziel − Spargeld) ÷ Sparrate, **aufgerundet**.
+  Beispiel: 4.700 € auf Konto und Depot, 420 € in Sneakern, 620 € Schulden, Ziel 12.000 €,
+  250 € pro Monat → Spargeld 4.080 € → 7.920 € fehlen → 7.920 ÷ 250 = 31,68 → **32 Monate**.
   Ist das Ziel schon erreicht, sind es 0 Monate. Bei einer Sparrate von 0 € wird es nie erreicht.
 
 ## Datenbank

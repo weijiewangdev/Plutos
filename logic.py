@@ -76,7 +76,7 @@ DEBT_CATEGORIES = {
     "Sonstiges": "📄",
 }
 
-# Level-System: ab welchem Nettovermögen man welches Level erreicht.
+# Level-System: ab wie viel Spargeld (siehe savings_total) man welches Level erreicht.
 LEVELS = [
     (0, "Sparschwein-Rookie", "🐣"),
     (1_000, "Münzsammler", "🪙"),
@@ -114,6 +114,16 @@ def total_debts(debts):
 def net_worth(assets, debts):
     """Nettovermögen = Vermögen minus Schulden. Kann auch negativ sein."""
     return total_assets(assets) - total_debts(debts)
+
+
+def savings_total(assets, debts):
+    """Spargeld = Geld auf Konten, im Depot und in Krypto, minus Schulden.
+
+    Danach richten sich Level, Abzeichen und Sparziel. Sneaker, Sammelkarten oder das Auto
+    zählen beim Nettovermögen mit, hier aber nicht: Sonst würde die App Einkaufen genauso
+    belohnen wie Sparen. Kauft man für 300 € Sneaker, sinkt das Spargeld um 300 €.
+    """
+    return sum(a["value"] for a in assets if a["category"] in SAVING_CATEGORIES) - total_debts(debts)
 
 
 def totals_by_category(assets):
@@ -405,7 +415,7 @@ def get_level(value):
     if is_max:
         progress = 1.0
     else:
-        # max(0, ...): bei negativem Nettovermögen bleibt der Balken leer statt negativ
+        # max(0, ...): bei negativem Spargeld bleibt der Balken leer statt negativ
         progress = max(0.0, (value - threshold) / (next_threshold - threshold))
 
     return {
@@ -420,15 +430,21 @@ def get_level(value):
     }
 
 
-def get_badges(assets, debts, goal, streak_months=0):
-    """Abzeichen, die man freischalten kann.
+# Ab diesem Betrag auf dem Bankkonto gibt es das Abzeichen "Notgroschen".
+EMERGENCY_FUND = 1_000
+
+
+def get_badges(assets, debts, goal, streak_months=0, savings=()):
+    """Abzeichen, die man freischalten kann. Belohnt wird Sparen, nie das Kaufen von Dingen.
 
     Jedes Abzeichen ist ein dict mit:
     key (feste Kennung), emoji, title, desc (was man geschafft hat),
     hint (wie man es bekommt) und unlocked (True/False).
     """
-    categories = set(totals_by_category(assets))
-    progress = goal_progress(net_worth(assets, debts), goal["target"]) if goal else 0.0
+    progress = goal_progress(savings_total(assets, debts), goal["target"]) if goal else 0.0
+    on_account = totals_by_category(assets).get("Bankkonto", 0)
+    rate = goal["monthly_rate"] if goal else 0
+    rate_reached = rate > 0 and any(m["net"] >= rate for m in savings_by_month(savings).values())
 
     def badge(key, emoji, title, desc, hint, unlocked):
         return {"key": key, "emoji": emoji, "title": title, "desc": desc, "hint": hint,
@@ -437,11 +453,10 @@ def get_badges(assets, debts, goal, streak_months=0):
     return [
         badge("first_step", "🌱", "Erster Schritt", "Ersten Vermögenswert erfasst",
               "Erfasse deinen ersten Vermögenswert.", len(assets) >= 1),
-        badge("diversified", "🧩", "Diversifiziert", "Vermögen in 3+ Kategorien",
-              "Verteile dein Vermögen auf mindestens 3 Kategorien.", len(categories) >= 3),
-        badge("collector", "💎", "Sammler", "Sammelkarten, Sneaker oder Collectibles",
-              "Erfasse Sammelkarten, Sneaker oder Collectibles.",
-              categories & {"Sammelkarten", "Sneaker", "Collectibles"}),
+        badge("emergency_fund", "🛟", "Notgroschen", "1.000 € auf dem Bankkonto",
+              "Leg 1.000 € auf dem Bankkonto zurück.", on_account >= EMERGENCY_FUND),
+        badge("month_goal", "📅", "Monatsziel", "In einem Monat die Sparrate geschafft",
+              "Erreiche in einem Monat deine Sparrate (Tab „Sparen“).", rate_reached),
         badge("goal_set", "🎯", "Ziel gesetzt", "Ein Sparziel festgelegt",
               "Lege im Tab „Sparziel“ ein Ziel fest.", goal is not None),
         badge("halfway", "⚡", "Halbzeit", "50 % des Sparziels erreicht",

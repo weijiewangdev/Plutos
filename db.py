@@ -5,13 +5,16 @@ Die App selbst (app.py) schreibt nie direkt SQL, sondern ruft nur diese Funktion
 
 import functools
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-# Die Datenbank ist eine einzelne Datei direkt neben dem Code.
-DB_PATH = Path(__file__).parent / "finanzen.db"
+# Die Datenbank ist eine einzelne Datei direkt neben dem Code. Mit der Umgebungsvariable
+# FINANZEN_ORDNER liegt sie woanders, z. B. zum Ausprobieren, ohne die echten Daten anzufassen.
+DATA_DIR = Path(os.environ.get("FINANZEN_ORDNER") or Path(__file__).parent)
+DB_PATH = DATA_DIR / "finanzen.db"
 
 
 class Database:
