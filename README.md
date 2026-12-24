@@ -261,6 +261,10 @@ ganz normal, nur der Assistent zeigt dann eine Anleitung, und Eingabefeld und Ch
    ```
 3. App neu starten
 
+Achte beim Anmelden darauf, welches Konto du auswählst: Mit einem Team- oder Firmenkonto laufen
+deine Finanzfragen über diese Organisation. Prüfen kannst du es mit `… claude.exe auth status`
+(`subscriptionType`).
+
 Die App sieht dein Passwort nie; den Login verwaltet Claude Code selbst. Ein vorhandener API-Key
 wird in diesem Modus nicht benutzt. Claude darf dabei nur die beiden Rechen-Tools der App aufrufen,
 keine Dateien lesen und keine Befehle ausführen.

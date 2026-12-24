@@ -580,9 +580,9 @@ geben `ask()` einen nachgebauten Client, der vorgegebene Antworten liefert. So l
 Tests ohne Internet, ohne Kosten und immer gleich. Dass das geht, liegt daran, dass `ask()`
 den Client als Parameter annimmt (`client=None`). Das nennt man *Dependency Injection*.
 
-**Ehrlich bleiben:** Mit echten Antworten von Claude ist der Assistent noch nicht getestet, dafür
-braucht es einen API-Key oder den Login mit deinem Abo. Hast du das eingerichtet, stell ihm ein
-paar Fragen und streich diesen Absatz.
+**Test mit echten Antworten:** Über den Claude-Login (`abo.py`) hat der Assistent am 24.12.2026 drei
+Fragen zu den Beispieldaten beantwortet, darunter eine Rückfrage. Alle Zahlen stimmten mit der App
+überein (z. B. 93 Monate bis 50.000 €). Der Weg über den API-Key ist noch nicht mit der echten API getestet.
 
 ---
 
