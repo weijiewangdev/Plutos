@@ -222,6 +222,18 @@ wann Geld dazukommt oder rausgeht.
 - Die Rechnungen (`savings_by_month`, `saving_streak`) stehen in `logic.py` und sind getestet,
   auch über den Jahreswechsel
 
+### Abo-Check
+
+Weiter unten im selben Tab stehen deine laufenden Abos. Kleine Beträge fallen im Alltag kaum auf, hier
+siehst du sie zusammen: pro Monat, pro Jahr, in Arbeitsstunden (mit eingetragenem Stundenlohn) und was in
+10 Jahren daraus werden könnte.
+
+![Abo-Check: Kosten pro Monat und Jahr, Wert in 10 Jahren und die Liste der Abos](docs/screenshots/abo-check.jpg)
+
+- **Kündigen:** Den Vertrag kündigst du beim Anbieter, in der App hältst du es fest. Auf Wunsch steigt
+  deine Sparrate gleich um den Betrag, in derselben Transaktion
+- Jährliche Abos werden auf den Monat umgerechnet, damit man sie vergleichen kann
+
 ## Jahresrückblick
 
 Im Dezember und Januar weist die Startseite darauf hin, sonst liegt er im Tab **🐷 Sparen**. Im Januar
@@ -265,13 +277,19 @@ graue Haare ab 65), wenn du dein Geburtsjahr einträgst.
   Preisen wert wäre
 - **Deine Stationen:** wann du welches Level und dein Sparziel erreichst, mit deinem Alter
 - **Dein Weg dorthin:** Diagramm mit und ohne Rendite. So sieht man den Zinseszins
+- **🎲 Glück und Pech:** Kurse steigen nicht gleichmäßig. Der Schalter spielt die Zukunft 2.000-mal mit
+  zufälligen Schwankungen durch (Monte-Carlo-Simulation) und zeigt eine Spanne statt einer Linie
+
+  ![Glück und Pech: Band zwischen schlechtem und gutem Verlauf](docs/screenshots/glueck-pech.jpg)
+
 - **Was Warten kostet:** wie viel am Ende fehlt, wenn du erst in 5 Jahren anfängst
 - **Annahmen** (Rendite 5 %, Inflation 2 %, Sparrate ins Depot oder aufs Konto) sind änderbar.
   Der Assistent rechnet mit denselben Werten
 
 **Das ist ein Rechenbeispiel, keine Prognose.** Bewusst vereinfacht: Nur das Depot bekommt eine
-Rendite, Krypto und Bankkonto bleiben gleich, Schulden ändern sich nicht, Steuern, Gebühren und
-Kursschwankungen fehlen. Der Tab Sparziel rechnet weiter ohne Rendite, also vorsichtiger.
+Rendite, Krypto und Bankkonto bleiben gleich, Schulden ändern sich nicht, Steuern und Gebühren fehlen.
+Die Schwankung (15 % im Jahr) ist eine grobe Annahme für einen breiten Aktien-ETF, echte Krisen können
+härter ausfallen. Der Tab Sparziel rechnet weiter ohne Rendite, also vorsichtiger.
 
 ## Funktionen (Etappe 2): KI-Finanzassistent
 
@@ -352,7 +370,19 @@ keinen claude.ai-Login anbieten. Sobald andere die App benutzen, gilt Weg 1.
 **Datenschutz:** Wenn du den Assistenten nutzt, werden deine erfassten Vermögenswerte
 und Schulden (jeweils Name, Kategorie, Betrag), dein Sparziel, deine offenen Wünsche (Name, Preis),
 deine Annahmen zu Rendite und Inflation und deine Frage an die Claude API von Anthropic
-gesendet. Geburtsjahr und Stundenlohn werden nicht gesendet. Ohne Nutzung des Assistenten verlässt nichts deinen Rechner.
+gesendet. Geburtsjahr, Stundenlohn und Abos werden nicht gesendet. Ohne Nutzung des Assistenten verlässt nichts deinen Rechner.
+
+## Datensicherung
+
+Deine Daten liegen nur auf deinem Rechner. In der Seitenleiste kannst du sie als Datei speichern und
+wieder einspielen, zum Beispiel auf einem neuen Rechner.
+
+- Eine Sicherung wird **erst geprüft**: Aufbau, Zahlen, Datumsangaben, Kategorien, Einstellungen. Stimmt
+  etwas nicht, bleibt alles, wie es ist
+- Beim Einspielen werden alle Daten ersetzt, in einer Transaktion. Der alte Stand bleibt als
+  `finanzen-vor-import-….db` im Datenordner. Diese Dateien löscht die App nicht von selbst
+- Die Datei ist **nicht verschlüsselt**. Leg sie nur dort ab, wo sie sonst niemand liest
+- Im Demo-Modus gibt es die Sicherung nicht, damit Beispieldaten nie deine echten ersetzen
 
 ## Installation und Start
 
@@ -401,6 +431,8 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
   leere App, Zeitreise, Kauf-Check, Entscheidung mit Buchung, Wechsel aus dem Demo-Modus
 - `test_character.py`: Figur (jede Frisur mit jedem Extra), Haustiere nur bei passender Serie, die
   Karte verrät ohne Freigabe weder Beträge noch Level
+- `test_backup.py`: Jede Tabelle kommt aus der Sicherung zurück, beschädigte und fremde Dateien werden
+  abgelehnt, ein Fehler beim Einspielen ändert nichts
 - `test_theme.py`: Designsystem, `config.toml` und CSS passen zusammen
 - `test_demo.py`: Beispieldaten sind vollständig (Kategorien, Kredit, Sparziel, Abzeichen),
   starten jedes Mal frisch und berühren nie die echte Datenbank; `db.Database` bleibt an
@@ -491,8 +523,9 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Möbel und Einrichtung pro Level im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Zeitreise mit Rendite und Inflation, Kauf-Check und Bedenkzeit, Level, Abzeichen, Euro-Formatierung |
-| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung, Wunschliste; `Database` bindet alles an eine Datei |
+| `logic.py` | Reine Rechenlogik: Vermögen, Möbel und Einrichtung pro Level im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Zeitreise mit Rendite und Inflation, Simulation mit Schwankungen, Abo-Kosten, Kauf-Check und Bedenkzeit, Level, Abzeichen, Euro-Formatierung |
+| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung, Wunschliste, Abos; `Database` bindet alles an eine Datei |
+| `backup.py` | Datensicherung: Export als JSON, Prüfung und Einspielen |
 | `character.py` | Deine Figur: Auswahlmöglichkeiten, Prüfung der gespeicherten Werte und die Zeichnung samt Haustieren |
 | `recap_card.py` | Die Karte zum Jahresrückblick: baut das Bild als SVG und speichert es im Browser als PNG |
 | `home_scene.py` | Das Pixel-Zimmer auf der Startseite und in der Zeitreise: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
@@ -558,12 +591,15 @@ Claude formuliert die Antwort mit genau diesen Zahlen
 - **Zeitreise:** Monat für Monat wächst das Depot um die Monatsrendite, dann kommt die Sparrate dazu.
   Die Monatsrendite ist die 12. Wurzel: (1 + 5 %)^(1/12), damit im Jahr genau 5 % herauskommen.
   Beispiel (Demo): 13.040 € Spargeld, 400 € pro Monat, 5 % → nach 10 Jahren 80.697 €, davon 19.657 € Rendite.
+- **Glück und Pech:** Jeder Monat bekommt eine zufällige Rendite, in der Mitte die angenommene. Von 2.000
+  Verläufen zeigt die App den Wert, unter dem 10 % liegen (Pech), die Mitte und den, über dem 10 % liegen
+  (Glück). Beispiel (Demo, 10 Jahre): 55.600 €, 80.700 € und 120.900 €.
 - **Kaufkraft** = Betrag ÷ (1 + Inflation)^Jahre.
 - **Sparzeit eines Wunsches** = Preis ÷ Sparrate, in Tage umgerechnet und aufgerundet. 549 € bei 400 € → 42 Tage.
 
 ## Datenbank
 
-Sieben Tabellen in `finanzen.db`:
+Acht Tabellen in `finanzen.db`:
 
 - `assets`: `id`, `name`, `category`, `value`, `created_at`
 - `debts`: `id`, `name`, `category`, `amount` (positiv gespeichert), `created_at`
@@ -575,6 +611,8 @@ Sieben Tabellen in `finanzen.db`:
   `asset_id` (auf welches Konto gebucht, sonst leer)
 - `wishes`: `id`, `name`, `price`, `added` (Beginn der Bedenkzeit), `status` (`open`, `bought`,
   `skipped`), `decided` (Tag der Entscheidung)
+- `subscriptions`: `id`, `name`, `amount`, `cycle` (`monthly`, `yearly`), `cancelled` (Tag der Kündigung,
+  leer solange das Abo läuft)
 
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt
 die Schulden-Tabelle also automatisch dazu. Fehlt einer älteren Datenbank die Spalte

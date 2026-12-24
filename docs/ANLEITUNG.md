@@ -48,7 +48,7 @@ Fragen zu den eigenen Zahlen.
 > Sparen mehr Spaß macht. Das Spannendste ist der KI-Assistent über die Claude API: Er
 > rechnet nicht selbst, sondern ruft meine eigenen, getesteten Rechenfunktionen auf. So
 > erfindet die KI keine Zahlen. Er gibt auch bewusst keine Anlageberatung. Dazu gibt es
-> rund 180 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
+> rund 230 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
 > Demo-Modus zum Vorführen.“
 
 ### Was die App kann
@@ -60,11 +60,12 @@ Fragen zu den eigenen Zahlen.
 | 💳 Schulden | Kredite, Ratenkäufe usw., ebenfalls bearbeiten und löschen |
 | 🎯 Sparziel | Fortschrittsring, Meilensteine bei 25/50/75 %, Zielmonat, „Was wäre, wenn“-Regler |
 | 🛒 Wünsche | Kauf-Check (Sparzeit, Arbeitszeit, Wert in 10 Jahren), 30 Tage Bedenkzeit, dann entscheiden |
+| 🔁 Abo-Check | Im Tab Sparen: was laufende Abos im Monat, im Jahr und über 10 Jahre kosten |
 | 🎨 Figur | Aussehen wählen (Übersicht), Haustiere durch Sparserien freischalten |
 | 🎁 Jahresrückblick | Das Sparjahr Seite für Seite, am Ende eine Karte zum Teilen |
-| 🔮 Zukunft | Zeitreise bis 40 Jahre: Spargeld mit Rendite und Inflation, das Zimmer und die Figur von dann |
+| 🔮 Zukunft | Zeitreise bis 40 Jahre: Spargeld mit Rendite und Inflation, das Zimmer und die Figur von dann, dazu die Spanne zwischen Glück und Pech |
 | ✨ Assistent | Chat mit Claude, Beispielfragen, Anzeige der Rechnungen, die gelaufen sind |
-| Seitenleiste | Demo-Modus mit Beispieldaten, Hinweis auf Hell/Dunkel |
+| Seitenleiste | Demo-Modus mit Beispieldaten, Datensicherung, Hinweis auf Hell/Dunkel |
 | Erster Start | Onboarding in drei Schritten |
 
 ### Technik auf einen Blick
@@ -132,6 +133,7 @@ Aufgaben der anderen. Das nennt man *Separation of Concerns*.
 | `logic.py` | Alle Rechnungen (Nettovermögen, Monate bis zum Ziel, Level …) | Streamlit, Datenbank, KI |
 | `assistant.py` | Gespräch mit Claude, Rechen-Tools | Streamlit |
 | `abo.py` | Zweiter Weg zu Claude über das eigene Abo (nur privat, Teil 6) | Streamlit, Rechenlogik |
+| `backup.py` | Sicherung speichern, prüfen, einspielen | Streamlit, KI |
 | `character.py` | Figur und Haustiere: Auswahl, Prüfung, Zeichnung | Datenbank, KI |
 | `recap_card.py` | Karte zum Jahresrückblick (SVG → PNG) | Datenbank, KI |
 | `home_scene.py` | Das Pixel-Zimmer: Grafik und Klicks (Teil 3) | Datenbank, KI |
@@ -295,6 +297,7 @@ created_at │       created_at
 | `net_worth_history` | Ein Wert pro Tag | Daraus kommen „+250 € seit gestern“ und das Verlaufsdiagramm (`get_history`) |
 | `savings` | Sparbuch: Ein- und Auszahlungen | `asset_id` verweist auf ein Konto; `get_savings` holt dessen Namen per `LEFT JOIN` |
 | `wishes` | Wunschliste mit Bedenkzeit | `CHECK (status IN ('open', 'bought', 'skipped'))`; `decide_wish` ändert nur offene Wünsche, ein Doppelklick bucht also nicht zweimal |
+| `subscriptions` | Abos | `CHECK (cycle IN ('monthly', 'yearly'))`; `cancel_subscription` hält die Kündigung fest und erhöht auf Wunsch die Sparrate, beides in einer Transaktion |
 | `settings` | Kleinkram als Schlüssel/Wert | z. B. das Aussehen der Figur, die Annahmen der Zeitreise, ob das Onboarding erledigt ist, welche Abzeichen schon gefeiert wurden |
 
 `init_db()` legt die Tabellen mit `CREATE TABLE IF NOT EXISTS` an. Das läuft bei jedem
@@ -394,6 +397,8 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 | `history_summary(points)` | Veränderung, Rekord, Anzahl Tage; `None` unter 2 Punkten | |
 | `saving_streak(savings, today)` | Monate in Folge im Plus | laufender Monat noch leer → zählt ab Vormonat |
 | `simulate_future(...)` | Zeitreise: Stand für jeden Monat, mit Rendite auf das Depot | 400 €/Monat, 5 %, 10 Jahre → 80.697 € |
+| `simulate_range(...)` | Glück und Pech: 2.000 zufällige Verläufe | 10 Jahre: 55.600 € / 80.700 € / 120.900 € |
+| `redirect_to_savings(...)` | Was aus dem Geld für Abos werden könnte | 62,37 € im Monat, 10 Jahre → 9.628 € |
 | `purchasing_power(amount, inflation, months)` | Was ein späterer Betrag nach heutigen Preisen wert ist | 80.697 € in 10 Jahren bei 2 % → rund 66.200 € |
 | `cost_of_waiting(...)` | Was fehlt, wenn man später anfängt | 5 Jahre später, 10 Jahre Zeitraum → 34.620 € |
 | `purchase_check(...)` | Was ein Kauf kostet: Spartage, Arbeitsstunden, Ziel, Level | 549 € bei 400 €/Monat → 42 Tage |
@@ -433,6 +438,29 @@ Drei Entscheidungen darin kannst du im Gespräch erklären:
 
 **Schnelle Regler:** Die Zeitreise läuft in einer Funktion mit `@st.fragment`. Schiebt man den Regler,
 startet Streamlit nur diese Funktion neu statt des ganzen Skripts.
+
+### Glück und Pech: eine Monte-Carlo-Simulation
+
+Eine einzelne Linie wirkt genauer, als sie ist. `simulate_range` spielt die Zukunft deshalb 2.000-mal
+durch. In jedem Verlauf bekommt jeder Monat eine zufällige Rendite. Danach sortiert die Funktion die
+Ergebnisse und liest drei Werte ab: 10 % der Verläufe liegen unter „Pech“, die Hälfte unter „Mitte“,
+10 % über „Glück“.
+
+- **Fester Startwert für den Zufall (`seed=1`):** Sonst sprängen die Zahlen bei jedem Klick, und Tests
+  wären nicht möglich. Es ist immer dieselbe Stichprobe.
+- **Gegenproben in den Tests:** Ohne Schwankung muss jeden Monat dasselbe herauskommen wie in
+  `simulate_future`. Mit Schwankung wird das Ergebnis mit der Formel der Log-Normalverteilung verglichen.
+- **Tempo:** `numpy` rechnet alle 2.000 Verläufe auf einmal, 40 Jahre dauern rund 0,2 Sekunden.
+  `st.cache_data` merkt sich das Ergebnis, der Jahres-Regler liest nur noch ab.
+- **Grenze:** 15 % Schwankung ist eine grobe Annahme, und das Modell kennt keine Crashs, die häufiger sind
+  als bei einer Normalverteilung. Das steht auch in der App.
+
+### Datensicherung: warum erst prüfen, dann speichern
+
+Eine Datei von außen kann kaputt oder verändert sein. `backup.parse` prüft deshalb alles, bevor
+etwas gespeichert wird, zuletzt mit einer Generalprobe in einer Datenbank im Arbeitsspeicher. Dort
+greifen dieselben `CHECK`-Regeln wie in der echten. Spaltennamen kann man in SQL nicht als `?` übergeben,
+deshalb müssen sie genau zum Aufbau der Tabellen passen, sonst wäre das eine Lücke für SQL-Injection.
 
 ### Wünsche: warum die App das Nachdenken belohnt
 
@@ -622,6 +650,7 @@ wurden. Dass man die eigene Arbeit kritisch prüft, ist im Gespräch ein starkes
 | `test_abo.py` | Zugang über das Claude-Abo mit einem **simulierten** Agent SDK |
 | `test_character.py` | Jede Frisur mit jedem Extra, Haustiere nur bei passender Serie, die Karte verrät keine Beträge |
 | `test_app.py` | Die Oberfläche ohne Browser: Streamlits `AppTest` führt `app.py` aus, die Tests klicken und tippen per Python |
+| `test_backup.py` | Sicherung kommt vollständig zurück; beschädigte Dateien werden abgelehnt, ohne etwas zu ändern |
 | `test_theme.py` | `config.toml` passt zu `theme.py`, keine festen Farben im CSS, Kontrast nach WCAG |
 | `test_demo.py` | Beispieldaten sind vollständig und berühren nie die echte Datenbank |
 
@@ -648,11 +677,13 @@ Der Weg über den API-Key ist noch nicht mit der echten API getestet.
 | Risiko | Schutz in der App |
 |---|---|
 | API-Key landet im Code oder auf GitHub | Key steht nur in `.env`; `.env` steht in `.gitignore`. Im Repo liegt nur die leere Vorlage `.env.example` |
-| Persönliche Finanzdaten landen im Repo | `*.db` steht in `.gitignore` |
+| Persönliche Finanzdaten landen im Repo | `*.db` und die Sicherungsdateien (`levelup-sicherung-*.json`) stehen in `.gitignore` |
 | SQL-Injection | Platzhalter `?` in allen SQL-Befehlen |
 | Eingeschleustes HTML/JavaScript (XSS) | Nutzereingaben laufen durch `html.escape()`, bevor sie in HTML landen |
 | Ungültige Werte (negativ, leer) | Prüfung im Formular **und** `CHECK`-Regeln in der Datenbank |
 | Demo überschreibt echte Daten | Eigene Datei `demo.db`, `Database`-Objekt, Test dafür |
+| Festplatte kaputt, Daten weg | Sicherung als Datei speichern und wieder einspielen |
+| Beschädigte oder manipulierte Sicherung | Vollständige Prüfung vor dem Speichern, eine Transaktion, alter Stand bleibt als Datei |
 | KI gibt Anlageberatung | Verbot im Systemprompt, Hinweis „Keine Anlageberatung“ im Chat |
 | Daten gehen an einen Dienstleister | Der Chat sagt offen: „Deine erfassten Daten werden dafür an Claude (Anthropic) gesendet.“ Ohne eine Frage im Chat wird nichts gesendet |
 | Andere im selben WLAN öffnen die App | `address = "localhost"` in `.streamlit/config.toml`: nur auf deinem Rechner erreichbar |
@@ -698,10 +729,10 @@ keine. Das hier ist ein **Prototyp für eine Person auf einem Rechner**.
 |---|---|
 | Nur ein Nutzer, keine Anmeldung | Benutzerkonten mit Login, Daten pro Nutzer getrennt |
 | SQLite-Datei lokal | Server-Datenbank (z. B. PostgreSQL) in der Cloud (Azure, AWS, Google Cloud) |
-| Daten unverschlüsselt in der Datei | Verschlüsselung der gespeicherten Daten |
+| Daten und Sicherungen sind unverschlüsselt | Verschlüsselung mit einem Passwort |
 | Werte werden von Hand eingetragen | Anbindung an Banken über offene Schnittstellen (PSD2) oder Kurs-APIs für ETFs und Krypto |
 | Sammlerstücke sind Schätzwerte | Preisdaten aus Marktplätzen, Hinweis auf Unsicherheit |
-| Zeitreise rechnet mit fester Rendite | Schwankungen simulieren (Monte-Carlo) und eine Spanne statt einer Linie zeigen; Steuern, Gebühren und Kreditraten einrechnen |
+| Zeitreise ohne Steuern, Gebühren und Kreditraten; Schwankung ist eine feste Annahme | Kosten einrechnen, Schwankung aus echten Kursdaten schätzen |
 | Streamlit ist für Prototypen gemacht | Für ein großes Produkt: eigenes Frontend (z. B. React) mit Python-Backend; `logic.py` und `db.py` bleiben |
 | KI-Kosten unbegrenzt | Limits pro Nutzer, Kosten-Monitoring, Caching |
 | Kein Monitoring | Logging, Fehlerberichte, Nutzungsstatistik (datenschutzkonform) |
@@ -815,6 +846,7 @@ Kaufen motivieren. Diesen Fehler hatte die erste Version, und ich habe ihn selbs
 | **Dependency Injection** | Eine Funktion bekommt ihre Abhängigkeit (z. B. den KI-Client) übergeben, statt sie selbst zu erzeugen. Macht Tests mit Attrappen möglich |
 | **Halluzination** | Eine KI erfindet etwas, das plausibel klingt, aber falsch ist |
 | **Mock** | Nachgebaute Attrappe für Tests, z. B. eine simulierte KI |
+| **Monte-Carlo-Simulation** | Etwas sehr oft mit Zufallszahlen durchspielen, um zu sehen, wie weit die Ergebnisse streuen |
 | **Nettovermögen** | Vermögen minus Schulden |
 | **Reine Funktion** | Gibt bei gleicher Eingabe immer dasselbe zurück und ändert nichts außerhalb |
 | **Rerun** | Streamlits Neustart des Skripts nach einer Interaktion |

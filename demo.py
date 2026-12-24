@@ -52,6 +52,14 @@ DEMO_WISHES = [
     ("Neue Sneaker", 210, 33, None, None),        # Bedenkzeit vorbei: jetzt entscheiden
     ("Spielekonsole", 549, 12, None, None),       # noch 18 Tage
 ]
+# Abos: (Name, Betrag, Rhythmus, vor wie vielen Tagen gekündigt oder None)
+DEMO_SUBSCRIPTIONS = [
+    ("Serien-Streaming", 13.99, "monthly", None),
+    ("Musik-Streaming", 10.99, "monthly", None),
+    ("Fitnessstudio", 29.90, "monthly", None),
+    ("Versand-Mitgliedschaft", 89.90, "yearly", None),
+    ("Zeitschrift", 12.50, "monthly", 50),
+]
 DEMO_AGE = 24           # damit die Zeitreise auch ein Alter zeigt
 DEMO_FIGURE = {"name": "Alex", "skin": "warm", "hair": "locken", "hair_color": "braun", "shirt": "gruen",
                "extra": "keins", "pet": "auto"}  # auto: das neueste Haustier, hier die Katze
@@ -103,6 +111,11 @@ def build_demo_database(path=None, today=None):
         if status:
             wish_id = max(w["id"] for w in db.get_wishes(path))  # der eben angelegte Wunsch
             db.decide_wish(wish_id, status, today - timedelta(days=decided_ago), db_path=path)
+    for name, amount, cycle, cancelled_ago in DEMO_SUBSCRIPTIONS:
+        db.add_subscription(name, amount, cycle, path)
+        if cancelled_ago:
+            newest = db.get_subscriptions(path)[-1]["id"]
+            db.cancel_subscription(newest, today - timedelta(days=cancelled_ago), db_path=path)
     db.set_setting("assumptions", {**logic.DEFAULT_ASSUMPTIONS, "birth_year": today.year - DEMO_AGE}, path)
     db.set_setting("hourly_wage", DEMO_HOURLY_WAGE, path)
     db.set_setting("figure", DEMO_FIGURE, path)

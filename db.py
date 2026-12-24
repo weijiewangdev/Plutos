@@ -58,95 +58,112 @@ def _connect(db_path=None):
 def init_db(db_path=None):
     """Legt die Tabellen an, falls sie noch nicht existieren. Wird bei jedem App-Start aufgerufen."""
     with _connect(db_path) as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS assets (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                name       TEXT    NOT NULL,
-                category   TEXT    NOT NULL,
-                value      REAL    NOT NULL CHECK (value >= 0),
-                created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """
+        create_tables(conn)
+
+
+def create_tables(conn):
+    """Der Aufbau aller Tabellen, auf einer offenen Verbindung (backup.py prüft damit Sicherungen)."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS assets (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT    NOT NULL,
+            category   TEXT    NOT NULL,
+            value      REAL    NOT NULL CHECK (value >= 0),
+            created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-        # Schulden stehen in einer eigenen Tabelle. Der Betrag wird positiv gespeichert,
-        # abgezogen wird er erst in logic.net_worth().
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS debts (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                name       TEXT    NOT NULL,
-                category   TEXT    NOT NULL,
-                amount     REAL    NOT NULL CHECK (amount >= 0),
-                created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """
+        """
+    )
+    # Schulden stehen in einer eigenen Tabelle. Der Betrag wird positiv gespeichert,
+    # abgezogen wird er erst in logic.net_worth().
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS debts (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT    NOT NULL,
+            category   TEXT    NOT NULL,
+            amount     REAL    NOT NULL CHECK (amount >= 0),
+            created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-        # Verlauf: ein Wert pro Tag, damit das Dashboard die Veränderung zeigen kann.
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS net_worth_history (
-                day   TEXT PRIMARY KEY,  -- Datum als 'JJJJ-MM-TT'
-                value REAL NOT NULL
-            )
-            """
+        """
+    )
+    # Verlauf: ein Wert pro Tag, damit das Dashboard die Veränderung zeigen kann.
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS net_worth_history (
+            day   TEXT PRIMARY KEY,  -- Datum als 'JJJJ-MM-TT'
+            value REAL NOT NULL
         )
-        # Kleine Einstellungen als Schlüssel/Wert-Paare (Wert als JSON-Text),
-        # z. B. welche Erfolge schon gefeiert wurden.
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS settings (
-                key   TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            )
-            """
+        """
+    )
+    # Kleine Einstellungen als Schlüssel/Wert-Paare (Wert als JSON-Text),
+    # z. B. welche Erfolge schon gefeiert wurden.
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS settings (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
         )
-        # Sparbuch: jede Ein- oder Auszahlung eine Zeile. amount > 0 heißt eingezahlt,
-        # amount < 0 heißt entnommen. asset_id ist optional: Ist ein Konto angegeben,
-        # wurde der Betrag dort auch gebucht (siehe add_saving).
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS savings (
-                id       INTEGER PRIMARY KEY AUTOINCREMENT,
-                day      TEXT    NOT NULL,          -- Datum als 'JJJJ-MM-TT'
-                amount   REAL    NOT NULL CHECK (amount <> 0),
-                note     TEXT    NOT NULL DEFAULT '',
-                asset_id INTEGER                    -- NULL: nicht auf ein Konto gebucht
-            )
-            """
+        """
+    )
+    # Sparbuch: jede Ein- oder Auszahlung eine Zeile. amount > 0 heißt eingezahlt,
+    # amount < 0 heißt entnommen. asset_id ist optional: Ist ein Konto angegeben,
+    # wurde der Betrag dort auch gebucht (siehe add_saving).
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS savings (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            day      TEXT    NOT NULL,          -- Datum als 'JJJJ-MM-TT'
+            amount   REAL    NOT NULL CHECK (amount <> 0),
+            note     TEXT    NOT NULL DEFAULT '',
+            asset_id INTEGER                    -- NULL: nicht auf ein Konto gebucht
         )
-        # Wunschliste: Dinge, über die man erst nachdenkt. status sagt, wie es ausging.
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS wishes (
-                id      INTEGER PRIMARY KEY AUTOINCREMENT,
-                name    TEXT NOT NULL,
-                price   REAL NOT NULL CHECK (price > 0),
-                added   TEXT NOT NULL,                -- Beginn der Bedenkzeit, 'JJJJ-MM-TT'
-                status  TEXT NOT NULL DEFAULT 'open'
-                        CHECK (status IN ('open', 'bought', 'skipped')),
-                decided TEXT                          -- Tag der Entscheidung, NULL solange offen
-            )
-            """
+        """
+    )
+    # Wunschliste: Dinge, über die man erst nachdenkt. status sagt, wie es ausging.
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS wishes (
+            id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            name    TEXT NOT NULL,
+            price   REAL NOT NULL CHECK (price > 0),
+            added   TEXT NOT NULL,                -- Beginn der Bedenkzeit, 'JJJJ-MM-TT'
+            status  TEXT NOT NULL DEFAULT 'open'
+                    CHECK (status IN ('open', 'bought', 'skipped')),
+            decided TEXT                          -- Tag der Entscheidung, NULL solange offen
         )
-        # Es gibt genau ein Sparziel. CHECK (id = 1) verhindert eine zweite Zeile.
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS goal (
-                id           INTEGER PRIMARY KEY CHECK (id = 1),
-                name         TEXT NOT NULL,
-                target       REAL NOT NULL CHECK (target > 0),
-                monthly_rate REAL NOT NULL CHECK (monthly_rate >= 0),
-                deadline     TEXT          -- optional: bis wann, als 'JJJJ-MM-TT'
-            )
-            """
+        """
+    )
+    # Laufende Abos. amount gilt pro Monat oder Jahr, je nach cycle.
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS subscriptions (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            name      TEXT NOT NULL,
+            amount    REAL NOT NULL CHECK (amount > 0),
+            cycle     TEXT NOT NULL CHECK (cycle IN ('monthly', 'yearly')),
+            cancelled TEXT                      -- Tag der Kündigung, NULL solange es läuft
         )
-        # Ältere Datenbanken haben die Spalte deadline noch nicht. CREATE TABLE IF NOT EXISTS
-        # ändert eine bestehende Tabelle nicht, also fügen wir die Spalte nachträglich hinzu
-        # (eine kleine "Migration"). Deine gespeicherten Daten bleiben dabei erhalten.
-        columns = [row["name"] for row in conn.execute("PRAGMA table_info(goal)")]
-        if "deadline" not in columns:
-            conn.execute("ALTER TABLE goal ADD COLUMN deadline TEXT")
+        """
+    )
+    # Es gibt genau ein Sparziel. CHECK (id = 1) verhindert eine zweite Zeile.
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS goal (
+            id           INTEGER PRIMARY KEY CHECK (id = 1),
+            name         TEXT NOT NULL,
+            target       REAL NOT NULL CHECK (target > 0),
+            monthly_rate REAL NOT NULL CHECK (monthly_rate >= 0),
+            deadline     TEXT          -- optional: bis wann, als 'JJJJ-MM-TT'
+        )
+        """
+    )
+    # Ältere Datenbanken haben die Spalte deadline noch nicht. CREATE TABLE IF NOT EXISTS
+    # ändert eine bestehende Tabelle nicht, also fügen wir die Spalte nachträglich hinzu
+    # (eine kleine "Migration"). Deine gespeicherten Daten bleiben dabei erhalten.
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info(goal)")]
+    if "deadline" not in columns:
+        conn.execute("ALTER TABLE goal ADD COLUMN deadline TEXT")
 
 
 def add_asset(name, category, value, db_path=None):
@@ -399,3 +416,36 @@ def delete_wish(wish_id, db_path=None):
     """Löscht einen Wunsch. Ein Sparbuch-Eintrag dazu bleibt bestehen."""
     with _connect(db_path) as conn:
         conn.execute("DELETE FROM wishes WHERE id = ?", (wish_id,))
+
+
+def add_subscription(name, amount, cycle, db_path=None):
+    """Trägt ein Abo ein. cycle ist "monthly" oder "yearly"."""
+    with _connect(db_path) as conn:
+        conn.execute("INSERT INTO subscriptions (name, amount, cycle) VALUES (?, ?, ?)", (name, amount, cycle))
+
+
+def get_subscriptions(db_path=None):
+    """Alle Abos, auch gekündigte (cancelled ist dann ein date)."""
+    with _connect(db_path) as conn:
+        rows = conn.execute("SELECT id, name, amount, cycle, cancelled FROM subscriptions ORDER BY id").fetchall()
+    return [{**dict(row), "cancelled": date.fromisoformat(row["cancelled"]) if row["cancelled"] else None}
+            for row in rows]
+
+
+def cancel_subscription(subscription_id, day, raise_rate_by=0, db_path=None):
+    """Merkt sich die Kündigung und erhöht auf Wunsch gleich die Sparrate, in EINER Transaktion.
+
+    Gibt False zurück, wenn schon gekündigt war (z. B. Doppelklick). Dann steigt auch die Rate nicht.
+    """
+    with _connect(db_path) as conn:
+        changed = conn.execute("UPDATE subscriptions SET cancelled = ? WHERE id = ? AND cancelled IS NULL",
+                               (day.isoformat(), subscription_id)).rowcount
+        if changed and raise_rate_by:
+            conn.execute("UPDATE goal SET monthly_rate = ROUND(monthly_rate + ?, 2)", (raise_rate_by,))
+    return bool(changed)
+
+
+def delete_subscription(subscription_id, db_path=None):
+    """Löscht ein Abo aus der Liste. Eine erhöhte Sparrate bleibt."""
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM subscriptions WHERE id = ?", (subscription_id,))

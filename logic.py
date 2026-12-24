@@ -7,6 +7,8 @@ sie einzeln ausprobieren und testen, ohne die App zu starten.
 import math
 from datetime import date, timedelta
 
+import numpy as np
+
 # Kategorie -> Emoji. Die Reihenfolge hier ist auch die Reihenfolge im Auswahlfeld.
 CATEGORIES = {
     "Bankkonto": "🏦",
@@ -545,6 +547,45 @@ def purchasing_power(amount, inflation, months):
     return amount / monthly_factor(inflation) ** months
 
 
+VOLATILITY = 15.0          # übliche Schwankung eines breiten Aktien-ETFs in % pro Jahr (grobe Annahme)
+SIMULATION_RUNS = 2_000
+
+
+def simulate_range(assets, debts, monthly_rate, annual_return, months, into_depot=True,
+                   volatility=VOLATILITY, runs=SIMULATION_RUNS):
+    """Glück und Pech: dieselbe Rechnung wie simulate_future, aber mit schwankenden Kursen.
+
+    Eine Monte-Carlo-Simulation: Wir spielen die Zukunft 2.000-mal durch. In jedem Durchlauf bekommt
+    jeder Monat eine zufällige Rendite, im langjährigen Mittel die angenommene. Danach sortieren wir
+    die Ergebnisse. Der Zufall startet immer gleich (fester seed), damit die Zahlen beim nächsten
+    Laden nicht springen und die Tests verlässlich sind.
+
+    Ergebnis pro Monat (Listen, Eintrag 0 ist heute): low (10 % der Durchläufe liegen darunter),
+    middle (die Mitte), high (10 % liegen darüber) und ahead (Anteil der Durchläufe mit mehr Geld,
+    als man eingezahlt hat).
+    """
+    by_category = totals_by_category(assets)
+    rest = by_category.get("Bankkonto", 0.0) + by_category.get("Krypto", 0.0) - total_debts(debts)
+    depot = np.full(runs, by_category.get("Depot", 0.0))
+    paid_in = depot[0] + rest
+    random = np.random.default_rng(seed=1)
+    drift, swing = math.log(monthly_factor(annual_return)), volatility / 100 / math.sqrt(12)
+
+    result = {"low": [], "middle": [], "high": [], "ahead": []}
+    for month in range(months + 1):
+        if month > 0:
+            depot = depot * np.exp(random.normal(drift, swing, runs))
+            paid_in += monthly_rate
+            if into_depot:
+                depot = depot + monthly_rate
+            else:
+                rest += monthly_rate
+        low, middle, high = np.percentile(depot, [10, 50, 90]) + rest
+        for key, value in zip(result, (low, middle, high, np.mean(depot + rest > paid_in))):
+            result[key].append(float(value))
+    return result
+
+
 def cost_of_waiting(assets, debts, monthly_rate, annual_return, months, wait_months):
     """Wie viel am Ende fehlt, wenn man mit der Sparrate erst in wait_months Monaten anfängt.
 
@@ -692,6 +733,34 @@ def year_recap(year, today, savings, wishes):
         "skipped_total": sum(w["price"] for w in skipped),
         "type": saver_type([net for _, net in months], len(thoughtful)),
     }
+
+
+# --- Abo-Check ----------------------------------------------------------------
+CYCLES = {"monthly": "pro Monat", "yearly": "pro Jahr"}
+
+
+def monthly_cost(subscription):
+    """Was ein Abo im Monat kostet, auch wenn es jährlich abgebucht wird."""
+    return subscription["amount"] / (12 if subscription["cycle"] == "yearly" else 1)
+
+
+def subscription_totals(subscriptions):
+    """Summen pro Monat: {"active": laufende, "cancelled": gekündigte Abos}."""
+    return {
+        "active": sum(monthly_cost(s) for s in subscriptions if not s["cancelled"]),
+        "cancelled": sum(monthly_cost(s) for s in subscriptions if s["cancelled"]),
+    }
+
+
+def redirect_to_savings(monthly, saved, goal, annual_return):
+    """Was wäre, wenn ein Monatsbetrag statt ins Abo ins Sparen ginge?
+
+    - future_value:  Wert nach 10 Jahren im Depot bei der angenommenen Rendite
+    - months_sooner: so viele Monate früher am Sparziel (None ohne Ziel oder ohne Sparrate)
+    """
+    sooner = months_saved(saved, goal["target"], goal["monthly_rate"], goal["monthly_rate"] + monthly) if goal else None
+    return {"future_value": simulate_future([], [], monthly, annual_return, WISH_FUTURE_YEARS * 12)[-1]["total"],
+            "months_sooner": sooner}
 
 
 # Ab diesem Betrag auf dem Bankkonto gibt es das Abzeichen "Notgroschen".

@@ -14,6 +14,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import assistant
+import backup
 import character
 import db
 import demo
@@ -460,6 +461,37 @@ def decide_wish_dialog(wish):
     st.rerun()
 
 
+@st.dialog("Abo eintragen")
+def add_subscription_dialog():
+    with st.form("abo_form"):
+        name = st.text_input("Welches Abo?", max_chars=60, placeholder="z. B. Streaming, Fitnessstudio")
+        amount = st.number_input("Betrag (€)", min_value=0.01, max_value=100_000.0, value=None, step=1.0,
+                                 format="%.2f", placeholder="z. B. 13,99")
+        cycle = st.radio("Wie oft wird abgebucht?", list(logic.CYCLES), format_func=logic.CYCLES.get, horizontal=True)
+        submitted = st.form_submit_button("➕ Hinzufügen", type="primary", width="stretch")
+    if submitted:
+        if not name.strip() or not amount:
+            st.error("Bitte Name und Betrag angeben.")
+            return
+        data.add_subscription(name.strip(), amount, cycle)
+        st.session_state["flash"] = f"{name.strip()} eingetragen"
+        st.rerun()
+
+
+@st.dialog("Abo gekündigt?")
+def cancel_subscription_dialog(subscription):
+    monthly = round(logic.monthly_cost(subscription), 2)
+    st.write(f"**{subscription['name']}** kostet dich {logic.format_eur(monthly)} im Monat.")
+    st.caption("Kündigen musst du beim Anbieter selbst. Hier hältst du fest, dass es erledigt ist.")
+    raise_rate = goal is not None and st.toggle(
+        f"Sparrate gleich um {logic.format_eur(monthly)} erhöhen", value=True, key="abo_raise_rate",
+        help="Sonst verschwindet das Geld leicht im Alltag, statt gespart zu werden.")
+    if st.button("✅ Ist gekündigt", type="primary", width="stretch", key="abo_confirm"):
+        data.cancel_subscription(subscription["id"], today, monthly if raise_rate else 0)
+        st.session_state["flash"] = f"{subscription['name']} gekündigt 💪"
+        st.rerun()
+
+
 def pet_condition(pet):
     """Wofür es ein Haustier gibt, als Text."""
     return ("den ersten Monat, in dem du etwas sparst" if pet["months"] == 1
@@ -613,7 +645,7 @@ def forget_inputs():
     """Regler und Felder (Zeitreise, Kauf-Check, Figur, Rückblick) zurücksetzen. Sonst würden ihre alten
     Werte nach dem Wechsel zwischen Demo und echten Daten in der anderen Datenbank landen."""
     for key in list(st.session_state):
-        if str(key).startswith(("future_", "wish_", "hourly_wage", "figure_", "recap_")):
+        if str(key).startswith(("future_", "wish_", "hourly_wage", "figure_", "recap_", "abo_")):
             del st.session_state[key]
 
 
@@ -687,6 +719,7 @@ badges = logic.get_badges(assets, debts, goal, streak["months"], savings, wishes
 assumptions = {**logic.DEFAULT_ASSUMPTIONS, **data.get_setting("assumptions", {})}
 hourly_wage = data.get_setting("hourly_wage", 0)
 figure = character.resolve(data.get_setting("figure"), savings)  # Aussehen und Haustier
+subscriptions = data.get_subscriptions()          # laufende und gekündigte Abos
 recap_year = logic.recap_year(today, savings)    # Jahr für den Rückblick, None ohne Einträge
 
 # Verlauf: heutigen Stand festhalten (ein Wert pro Tag) und den letzten Stand davor holen.
@@ -697,6 +730,51 @@ previous_snapshot = data.get_last_snapshot_before(today)
 # Meldung aus dem vorherigen Durchlauf anzeigen (siehe "flash" weiter unten)
 if "flash" in st.session_state:
     st.toast(st.session_state.pop("flash"))
+
+# ---------------------------------------------------------------------------
+# Seitenleiste: Datensicherung. Steht vor dem Onboarding, damit man auf einem neuen Rechner
+# gleich die alten Daten einspielen kann. Im Demo-Modus gibt es nichts zu sichern.
+# ---------------------------------------------------------------------------
+@st.dialog("💾 Sicherung einspielen")
+def restore_dialog():
+    st.caption("Wähl eine Datei, die du hier vorher gespeichert hast. Sie wird erst geprüft.")
+    upload = st.file_uploader("Sicherungsdatei", type="json", key="restore_file",
+                              max_upload_size=backup.MAX_BYTES // 1_000_000)
+    if not upload:
+        return
+    try:
+        content = backup.parse(upload.getvalue())
+    except backup.BackupError as error:
+        st.error(f"{error} Es wurde nichts verändert.")
+        return
+    counts = {name: len(content["tables"].get(table, [])) for table, name in [
+        ("assets", "Vermögenswerte"), ("debts", "Schulden"), ("savings", "Sparbuch-Einträge"),
+        ("wishes", "Wünsche"), ("subscriptions", "Abos")]}
+    st.markdown(f"**Stand vom {logic.format_day(content['created'])}**  \n"
+                + " · ".join(f"{count} {name}" for name, count in counts.items()))
+    st.warning("Das ersetzt alle Daten, die jetzt in der App stehen. Der jetzige Stand wird vorher "
+               "als eigene Datei im Datenordner aufgehoben.")
+    if st.button("Daten ersetzen", type="primary", width="stretch", key="restore_confirm"):
+        old = backup.restore(data.path, content["tables"])
+        forget_inputs()
+        st.session_state.pop("onboarding_step", None)
+        st.session_state["flash"] = f"Sicherung eingespielt. Der alte Stand liegt in {old.name}"
+        st.rerun()
+
+
+if not demo_mode:
+    with st.sidebar:
+        st.markdown("### 💾 Datensicherung")
+        last_backup = data.get_setting("last_backup")
+        st.caption("Deine Daten liegen nur auf diesem Rechner. "
+                   + (f"Letzte Sicherung: {logic.format_day(date.fromisoformat(last_backup))}." if last_backup
+                      else "Du hast noch keine Sicherung."))
+        st.download_button("⬇️ Sicherung speichern", backup.export_json(data.path, today), key="save_backup",
+                           file_name=f"levelup-sicherung-{today.isoformat()}.json", mime="application/json",
+                           width="stretch", on_click=data.set_setting, args=("last_backup", today.isoformat()),
+                           help="Die Datei ist nicht verschlüsselt. Leg sie nur dort ab, wo sie sonst niemand liest.")
+        if st.button("⬆️ Sicherung einspielen", key="open_restore", width="stretch"):
+            restore_dialog()
 
 # ---------------------------------------------------------------------------
 # Onboarding für neue Nutzer: Willkommen -> erster Vermögenswert -> Sparziel.
@@ -1172,6 +1250,58 @@ with tab_savings:
                     hint = " (die Buchung auf dem Konto wird zurückgenommen)" if entry["asset_name"] else ""
                     confirm_delete_dialog(f"{label}{hint}", data.delete_saving, entry["id"])
 
+    # --- Abo-Check: kleine Beträge, die jeden Monat weggehen ---
+    if section_header("🔁 Abo-Check", "➕ Abo" if subscriptions else None, key="add_subscription"):
+        add_subscription_dialog()
+    if not subscriptions:
+        if empty_state("🔁", "Noch keine Abos", "Streaming, Gym, Apps: Trag deine Abos ein und sieh, was sie "
+                       "zusammen kosten und was aus dem Geld werden könnte.", "➕ Erstes Abo eintragen", key="empty_abos"):
+            add_subscription_dialog()
+    else:
+        abo_totals = logic.subscription_totals(subscriptions)
+        monthly = abo_totals["active"]
+        effect = logic.redirect_to_savings(monthly, saved, goal, assumptions["annual_return"])
+        abo_cards = [stat_card_html("🔁", "Deine Abos", logic.format_eur(monthly), "im Monat", "warning"),
+                     stat_card_html("📆", "Im Jahr", logic.format_eur(monthly * 12, 0),
+                                    f"das sind {monthly * 12 / hourly_wage:.0f} Arbeitsstunden" if hourly_wage
+                                    else "alles zusammengerechnet", "info"),
+                     stat_card_html("🌱", f"In {logic.WISH_FUTURE_YEARS} Jahren", logic.format_eur(effect["future_value"], 0),
+                                    f"könnten daraus werden, bei angenommenen {assumptions['annual_return']:.1f} % "
+                                    .replace(".", ",") + "Rendite im Jahr", "success")]
+        st.markdown(f'<div class="stat-wrap"><div class="stat-grid three">{"".join(abo_cards)}</div></div>',
+                    unsafe_allow_html=True)
+        notes = []
+        if abo_totals["cancelled"]:
+            notes.append(f"💪 Durch Kündigen bleiben dir jetzt <b>{logic.format_eur(abo_totals['cancelled'] * 12, 0)}</b> "
+                         "mehr im Jahr.")
+        if effect["months_sooner"]:
+            # Nur für alle zusammen: Bei einem einzelnen Abo käme durch das Runden fast immer "1 Monat" heraus.
+            count = effect["months_sooner"]
+            notes.append(f"🎯 Ginge das Geld aus allen laufenden Abos ins Sparen, wärst du "
+                         f"<b>{count} {'Monat' if count == 1 else 'Monate'}</b> früher am Ziel.")
+        if notes:
+            st.markdown(f'<div class="whatif" style="--tone: var(--color-success)">{"<br>".join(notes)}</div>',
+                        unsafe_allow_html=True)
+        # Laufende zuerst, die teuersten oben
+        for sub in sorted(subscriptions, key=lambda s: (s["cancelled"] is not None, -logic.monthly_cost(s))):
+            cost = logic.monthly_cost(sub)
+            if sub["cancelled"]:
+                info, note = f"gekündigt am {logic.format_day(sub['cancelled'])}", "gespart pro Monat"
+            else:
+                info = (f"{logic.format_eur(cost * 12)} im Jahr" if sub["cycle"] == "monthly"
+                        else f"einmal im Jahr {logic.format_eur(sub['amount'])}")
+                note = "pro Monat"
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False,
+                              key=f"wish_row_abo_{sub['id']}"):
+                st.markdown(entry_card_html("✅" if sub["cancelled"] else "🔁",
+                                            palette["success"] if sub["cancelled"] else palette["warning"],
+                                            sub["name"], info, logic.format_eur(cost), note),
+                            unsafe_allow_html=True, width="stretch")
+                if not sub["cancelled"] and st.button("Kündigen", key=f"cancel_abo_{sub['id']}"):
+                    cancel_subscription_dialog(sub)
+                if st.button("🗑️", key=f"del_abo_{sub['id']}", help="Löschen"):
+                    confirm_delete_dialog(sub["name"], data.delete_subscription, sub["id"])
+
 # ---------------------------------------------------------------------------
 # Tab 1: Vermögen erfassen und anzeigen
 # ---------------------------------------------------------------------------
@@ -1588,6 +1718,53 @@ def future_chart(points, travel_months):
     st.plotly_chart(fig, width="stretch", key="future_chart", config=CHART_CONFIG)
 
 
+def luck_view(points, spread, travel_months):
+    """Glück und Pech: die Spanne der Simulation als Band, dazu drei Zahlen in Worten."""
+    horizon = next(y for y in (10, 20, 30, 40) if y * 12 >= travel_months)
+    months = range(0, horizon * 12 + 1, 12)
+    years = [today.year + month // 12 for month in months]
+
+    def line(name, values, color, **style):
+        return go.Scatter(x=years, y=[values[m] for m in months], name=name, mode="lines",
+                          hovertemplate="%{x}: %{y:,.0f} €<extra>" + name + "</extra>",
+                          line=dict(color=color, width=2), **style)
+
+    fig = go.Figure([
+        line("Pech", spread["low"], palette["warning"]),
+        line("Glück", spread["high"], palette["success"], fill="tonexty",
+             fillcolor=f"rgba({', '.join(str(int(palette['primary'][i:i + 2], 16)) for i in (1, 3, 5))}, 0.18)"),
+        line("Mitte", spread["middle"], palette["primary"]),
+        line("Eingezahlt", [p["paid_in"] for p in points], palette["muted"], line_dash="dot"),
+    ])
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=palette["text"], family=theme.FONT_FAMILY),
+        margin=dict(t=10, b=10, l=10, r=10), height=300,
+        legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, entrywidth=85, traceorder="normal"),
+        xaxis=dict(gridcolor=palette["border"], tickformat="d", nticks=6),
+        yaxis=dict(gridcolor=palette["border"], ticksuffix=" €", tickformat=",.0f"),
+        separators=",.",
+    )
+    st.plotly_chart(fig, width="stretch", key="luck_chart", config=CHART_CONFIG)
+    if travel_months:
+        # Bewusst gerundet: Die Zahlen sind eine Größenordnung, keine Vorhersage auf den Euro.
+        low, middle, high = (logic.format_eur(round(spread[key][travel_months], -2), 0) for key in ("low", "middle", "high"))
+        cards = (stat_card_html("🌧️", "Pech", low, "nur jeder zehnte Verlauf endet darunter", "warning")
+                 + stat_card_html("⛅", "Mitte", middle, "die Hälfte liegt darüber, die Hälfte darunter", "primary")
+                 + stat_card_html("☀️", "Glück", high, "nur jeder zehnte Verlauf endet darüber", "success"))
+        st.markdown(f'<div class="stat-wrap"><div class="stat-grid three">{cards}</div></div>', unsafe_allow_html=True)
+        st.markdown(f'In **{spread["ahead"][travel_months] * 100:.0f} von 100** Verläufen hast du '
+                    f'{today.year + travel_months // 12} mehr, als du eingezahlt hast.')
+    st.caption(f"{logic.SIMULATION_RUNS:,} zufällige Verläufe mit {logic.VOLATILITY:.0f} % Schwankung im Jahr, ungefähr wie "
+               .replace(",", ".", 1) + "bei einem breiten Aktien-ETF. Echte Krisen können härter ausfallen.")
+
+
+@st.cache_data(max_entries=20, show_spinner=False)
+def luck_range(assets, debts, rate, annual_return, into_depot):
+    """Die Simulation für alle 40 Jahre, zwischengespeichert: Der Jahres-Regler liest dann nur ab."""
+    return logic.simulate_range(assets, debts, rate, annual_return, logic.MAX_YEARS * 12, into_depot)
+
+
 @st.fragment
 def future_view():
     """Die Zeitreise. Als Fragment startet beim Schieben der Regler nur dieser Teil neu,
@@ -1664,7 +1841,12 @@ def future_view():
         st.markdown(f'<div class="stations">{"".join(tiles)}</div>', unsafe_allow_html=True)
 
     st.markdown("#### 📈 Dein Weg dorthin")
-    future_chart(points, travel_months)
+    has_depot = points[0]["depot"] > 0 or (into_depot and rate > 0)
+    if has_depot and st.toggle("🎲 Glück und Pech zeigen", key="future_luck",
+                               help="Kurse steigen nicht gleichmäßig. So weit können die Ergebnisse auseinanderliegen."):
+        luck_view(points, luck_range(assets, debts, rate, annual_return, into_depot), travel_months)
+    else:
+        future_chart(points, travel_months)
 
     # Was kostet es, das Sparen aufzuschieben?
     if travel_years >= 10 and rate > 0 and into_depot and annual_return > 0:

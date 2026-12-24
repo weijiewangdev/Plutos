@@ -1,5 +1,6 @@
 """Tests für die Rechenlogik. Starten mit:  python -m pytest"""
 
+import math
 from datetime import date
 
 import pytest
@@ -533,3 +534,44 @@ def test_year_recap():
     assert recap["best"] == ("2026-03", 250)
     assert (recap["thoughtful"], recap["skipped"], recap["skipped_total"]) == (1, 1, 80)
     assert len(logic.year_recap(2025, date(2026, 1, 3), savings, [])["months"]) == 12
+
+
+def test_subscription_costs():
+    subs = [{"amount": 10.0, "cycle": "monthly", "cancelled": None},
+            {"amount": 120.0, "cycle": "yearly", "cancelled": None},
+            {"amount": 5.0, "cycle": "monthly", "cancelled": date(2026, 1, 1)}]
+    assert logic.subscription_totals(subs) == {"active": 20, "cancelled": 5}
+
+
+def test_redirect_to_savings():
+    goal = {"target": 1200, "monthly_rate": 100}
+    effect = logic.redirect_to_savings(20, 0, goal, 0)
+    assert effect == {"future_value": 2400, "months_sooner": 2}               # 12 statt 10 Monate
+    assert logic.redirect_to_savings(20, 0, None, 5)["months_sooner"] is None
+    assert logic.redirect_to_savings(20, 0, {**goal, "monthly_rate": 0}, 5)["months_sooner"] is None
+
+
+RANGE_ASSETS = [{"category": "Depot", "value": 10_000}, {"category": "Bankkonto", "value": 2_000}]
+
+
+def test_range_without_swings_equals_the_normal_calculation():
+    """Gegenprobe: Ohne Schwankung muss in jedem Monat dasselbe herauskommen wie in der Zeitreise."""
+    spread = logic.simulate_range(RANGE_ASSETS, [], 100, 5, 60, volatility=0, runs=10)
+    expected = [p["total"] for p in logic.simulate_future(RANGE_ASSETS, [], 100, 5, 60)]
+    for key in ("low", "middle", "high"):
+        assert spread[key] == pytest.approx(expected)
+
+
+def test_range_is_ordered_repeatable_and_centered():
+    spread = logic.simulate_range(RANGE_ASSETS, [], 0, 5, 120)
+    assert spread == logic.simulate_range(RANGE_ASSETS, [], 0, 5, 120)        # kein neuer Zufall
+    assert all(a <= b <= c for a, b, c in zip(spread["low"], spread["middle"], spread["high"]))
+    # Einmalanlage: Die Mitte liegt bei der angenommenen Rendite. Der 90-%-Wert folgt aus der Formel
+    # der Log-Normalverteilung: exp(1,2816 × 15 % × √10).
+    assert spread["middle"][120] - 2_000 == pytest.approx(10_000 * 1.05 ** 10, rel=0.04)
+    assert spread["high"][120] - 2_000 == pytest.approx(10_000 * 1.05 ** 10 * math.exp(1.2816 * 0.15 * 10 ** 0.5), rel=0.05)
+
+
+def test_range_without_depot_has_no_swings():
+    spread = logic.simulate_range([{"category": "Bankkonto", "value": 500}], [], 10, 5, 12, into_depot=False)
+    assert spread["low"][12] == spread["high"][12] == 620

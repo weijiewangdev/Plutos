@@ -1,6 +1,7 @@
 streamlit>=1.66
 plotly>=6.0
 pandas>=2.2
+numpy>=2.0
 anthropic>=2.4
 claude-agent-sdk>=0.2.205  # nur für den Zugang über das eigene Claude-Abo
 python-dotenv>=1.0

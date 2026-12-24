@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import backup
 import db
 import demo
 
@@ -138,3 +139,45 @@ def test_new_pet_is_celebrated_once(app):
             db.delete_saving(entry["id"], db_path=demo.DEMO_DB_PATH)
     assert "Neues Haustier: 🐶 Hund" in markdown(ok(app.run()))
     assert "Neues Haustier" not in markdown(ok(app.run()))
+
+
+def test_luck_and_bad_luck(app):
+    ok(app.toggle(key="future_luck").set_value(True).run())
+    assert "von 100** Verläufen" in markdown(app)
+    ok(app.slider(key="future_years").set_value(0).run())
+
+
+def test_cancel_a_subscription(app):
+    sub = next(s for s in db.get_subscriptions(demo.DEMO_DB_PATH) if s["name"] == "Fitnessstudio")
+    ok(app.button(key=f"cancel_abo_{sub['id']}").click().run())
+    app.button(key=f"cancel_abo_{sub['id']}").click()            # Dialog offen halten, siehe oben
+    ok(app.button(key="abo_confirm").click().run())
+    assert db.get_goal(demo.DEMO_DB_PATH)["monthly_rate"] == 429.90
+
+
+def test_backup_only_for_real_data(app, paths):
+    assert not [b for b in app.button if b.key == "open_restore"]
+    ok(app.toggle(key="demo_mode").set_value(False).run())
+    ok(app.button(key="open_restore").click().run())
+
+
+def test_restore_in_the_app(paths):
+    """Neuer Rechner: Sicherung einspielen, das Onboarding ist weg und die Daten sind da."""
+    demo.build_demo_database(paths / "quelle.db")
+    raw = backup.export_json(paths / "quelle.db").encode()
+    at = ok(AppTest.from_file(APP, default_timeout=60).run())
+    assert "Willkommen bei LevelUp" in markdown(at)
+    ok(at.button(key="open_restore").click().run())
+
+    at.button(key="open_restore").click()                        # Dialog offen halten, siehe oben
+    ok(at.file_uploader(key="restore_file").upload("kaputt.json", b"{}", "application/json").run())
+    assert "nichts verändert" in at.error[0].value
+
+    at.button(key="open_restore").click()
+    ok(at.file_uploader(key="restore_file").upload("sicherung.json", raw, "application/json").run())
+    at.button(key="open_restore").click()
+    ok(at.button(key="restore_confirm").click().run())
+    assert "Willkommen bei LevelUp" not in markdown(at)
+    assert "🔁 Abo-Check" in [s.value for s in at.subheader]
+    assert len(db.get_subscriptions(db.DB_PATH)) == len(demo.DEMO_SUBSCRIPTIONS)
+    assert len(list(paths.glob("finanzen-vor-import-*.db"))) == 1

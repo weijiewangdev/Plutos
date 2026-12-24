@@ -208,3 +208,22 @@ def test_old_database_gets_the_wishes_table(db_path):
     db.init_db(db_path)
     assert db.get_wishes(db_path) == []
     assert [a["name"] for a in db.get_assets(db_path)] == ["Giro"]
+
+
+def test_cancel_subscription_raises_the_rate_once(db_path):
+    db.save_goal("Ziel", 1000, 100, db_path=db_path)
+    db.add_subscription("Streaming", 13.99, "monthly", db_path)
+    sub_id = db.get_subscriptions(db_path)[0]["id"]
+    day = date(2026, 12, 24)
+    assert db.cancel_subscription(sub_id, day, 13.99, db_path) is True
+    assert db.cancel_subscription(sub_id, day, 13.99, db_path) is False      # Doppelklick
+    assert db.get_goal(db_path)["monthly_rate"] == 113.99
+    assert db.get_subscriptions(db_path)[0]["cancelled"] == day
+    db.delete_subscription(sub_id, db_path)
+    assert db.get_subscriptions(db_path) == []
+
+
+def test_subscription_rejects_invalid_values(db_path):
+    for amount, cycle in [(0, "monthly"), (-5, "yearly"), (5, "weekly")]:
+        with pytest.raises(sqlite3.IntegrityError):
+            db.add_subscription("X", amount, cycle, db_path)

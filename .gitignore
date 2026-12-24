@@ -8,6 +8,7 @@ __pycache__/
 
 # Lokale Datenbank mit deinen persönlichen Finanzdaten: gehört nicht ins Repo!
 *.db
+levelup-sicherung-*.json
 
 # Geheimnisse (API-Key). Nur .env.example kommt ins Repo.
 .env
