@@ -98,6 +98,8 @@
 @container (max-width: 1000px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 520px)  { .stat-grid { grid-template-columns: minmax(0, 1fr); } }
 /* Variante mit drei Karten (Tab Sparen): drei nebeneinander oder alle untereinander */
+.stat-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 520px) { .stat-grid.two { grid-template-columns: minmax(0, 1fr); } }
 .stat-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @container (max-width: 760px) { .stat-grid.three { grid-template-columns: minmax(0, 1fr); } }
 .stat-card {
@@ -218,10 +220,11 @@
     border-left: 5px solid var(--c);
     border-radius: var(--radius-md);
     padding: var(--space-3) var(--space-4);
-    /* Streamlit zieht Markdown-Blöcke unten um 1rem hoch (für Absätze gedacht).
-       Dieser Abstand gleicht das aus, sonst ragt die Karte aus ihrer Zeile und die Abstände springen. */
-    margin-bottom: var(--space-4);
 }
+/* Streamlit zieht Markdown-Blöcke unten um 1rem hoch (für Absätze gedacht). Bei Karten in einer
+   Zeile mit Buttons schalten wir das ab. Ein Abstand an der Karte selbst würde aus der Zeile
+   herausragen, und die Zeile ließe sich dann in sich scrollen und schnitte die Karte ab. */
+[data-testid="stMarkdownContainer"]:has(> .entry-card, > .wish-card) { margin-bottom: 0; }
 .entry-main  { min-width: 0; flex: 1; }   /* min-width: 0 erlaubt das Kürzen langer Namen */
 .entry-name   {
     font-weight: var(--font-weight-semibold);
@@ -318,6 +321,43 @@
     padding: var(--space-3) var(--space-4);
     margin-bottom: var(--space-3);
 }
+
+/* --- Wünsche: Karte mit Fortschritt der Bedenkzeit ------------------------- */
+.wish-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+}
+.wish-card.ready { border-color: var(--color-primary); box-shadow: var(--shadow-glow); }
+.wish-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); }
+.wish-name { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.wish-price { font-weight: var(--font-weight-bold); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wish-note { color: var(--color-muted); font-size: var(--font-size-sm); margin-top: var(--space-1); }
+
+/* --- Zeitreise: Stationen --------------------------------------------------- */
+.stations {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+.station {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    background: var(--color-surface);
+    border: 1px dashed var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--space-3) var(--space-4);
+}
+.station.reached {
+    border: 1px solid var(--color-success);
+    background: color-mix(in srgb, var(--color-success) 12%, var(--color-surface));
+}
+.station-icon { font-size: var(--font-size-xl); }
+.station-title { font-weight: var(--font-weight-bold); }
+.station-name, .station-when { color: var(--color-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 
 /* --- Leere Zustände ---------------------------------------------------------- */
 .empty-state {
@@ -545,12 +585,16 @@
     /* Überschriften kleiner, damit "Neuen Vermögenswert hinzufügen" nicht drei Zeilen braucht */
     [data-testid="stMain"] h3 { font-size: var(--font-size-lg); }
 
-    /* Tabs: Die fünf Reiter passen nicht in 358 px. Statt seitlich zu scrollen
-       (der Assistent wäre dann unsichtbar), brechen sie auf zwei Zeilen um.
+    /* Tabs: Die acht Reiter passen nicht in 358 px. Statt seitlich zu scrollen
+       (der Assistent wäre dann unsichtbar), brechen sie auf mehrere Zeilen um.
        Streamlits Markierung des aktiven Reiters sitzt im Reiter selbst und wandert mit;
        nur die Scroll-Pfeile braucht es nicht mehr. */
-    [data-testid="stTabs"] [role="tablist"] { flex-wrap: wrap; row-gap: var(--space-2); }
+    [data-testid="stTabs"] [role="tablist"] { flex-wrap: wrap; row-gap: 0; }
     [data-testid="stTabs"] button[aria-label^="Scroll tabs"] { display: none; }
+
+    /* Kompakte Chips, damit der Kopfbereich nicht den halben Bildschirm füllt */
+    .topbar .chips { gap: var(--space-1); }
+    .chip { padding: 2px var(--space-2); font-size: 0.75rem; }
 
     /* Gestapelte Kennzahl-Karten brauchen Abstand zueinander */
     .card { height: auto; margin-bottom: var(--space-4); }
@@ -564,6 +608,10 @@
     }
     .entry-card .cat-icon { grid-row: span 2; }
     .entry-amount { display: flex; align-items: baseline; gap: var(--space-2); text-align: left; }
+
+    /* Wünsche: Karte über die ganze Breite, „Entscheiden“ und Löschen darunter */
+    [class*="st-key-wish_row_"] { flex-wrap: wrap; justify-content: flex-end; }
+    [class*="st-key-wish_row_"] > :first-child { flex-basis: 100%; }
 
     /* Beispielfragen im Chat dürfen umbrechen statt mit "…" zu enden */
     .st-key-example_pills button { height: auto; }

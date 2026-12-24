@@ -48,7 +48,7 @@ Fragen zu den eigenen Zahlen.
 > Sparen mehr Spaß macht. Das Spannendste ist der KI-Assistent über die Claude API: Er
 > rechnet nicht selbst, sondern ruft meine eigenen, getesteten Rechenfunktionen auf. So
 > erfindet die KI keine Zahlen. Er gibt auch bewusst keine Anlageberatung. Dazu gibt es
-> rund 100 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
+> rund 140 automatische Tests, ein Designsystem mit heller und dunkler Variante und einen
 > Demo-Modus zum Vorführen.“
 
 ### Was die App kann
@@ -59,6 +59,8 @@ Fragen zu den eigenen Zahlen.
 | 💰 Vermögen | Einträge in 8 Kategorien, Donut-Diagramm, Kategorie-Kacheln, Bearbeiten und Löschen |
 | 💳 Schulden | Kredite, Ratenkäufe usw., ebenfalls bearbeiten und löschen |
 | 🎯 Sparziel | Fortschrittsring, Meilensteine bei 25/50/75 %, Zielmonat, „Was wäre, wenn“-Regler |
+| 🛒 Wünsche | Kauf-Check (Sparzeit, Arbeitszeit, Wert in 10 Jahren), 30 Tage Bedenkzeit, dann entscheiden |
+| 🔮 Zukunft | Zeitreise bis 40 Jahre: Spargeld mit Rendite und Inflation, das Zimmer und die Figur von dann |
 | ✨ Assistent | Chat mit Claude, Beispielfragen, Anzeige der Rechnungen, die gelaufen sind |
 | Seitenleiste | Demo-Modus mit Beispieldaten, Hinweis auf Hell/Dunkel |
 | Erster Start | Onboarding in drei Schritten |
@@ -288,7 +290,8 @@ created_at │       created_at
 | `goal` | Das Sparziel | `CHECK (id = 1)`: Es kann technisch nur **ein** Ziel geben. `deadline` ist optional |
 | `net_worth_history` | Ein Wert pro Tag | Daraus kommen „+250 € seit gestern“ und das Verlaufsdiagramm (`get_history`) |
 | `savings` | Sparbuch: Ein- und Auszahlungen | `asset_id` verweist auf ein Konto; `get_savings` holt dessen Namen per `LEFT JOIN` |
-| `settings` | Kleinkram als Schlüssel/Wert | z. B. ob das Onboarding erledigt ist, welche Abzeichen schon gefeiert wurden |
+| `wishes` | Wunschliste mit Bedenkzeit | `CHECK (status IN ('open', 'bought', 'skipped'))`; `decide_wish` ändert nur offene Wünsche, ein Doppelklick bucht also nicht zweimal |
+| `settings` | Kleinkram als Schlüssel/Wert | z. B. die Annahmen der Zeitreise, ob das Onboarding erledigt ist, welche Abzeichen schon gefeiert wurden |
 
 `init_db()` legt die Tabellen mit `CREATE TABLE IF NOT EXISTS` an. Das läuft bei jedem
 Start und schadet nicht, wenn es sie schon gibt.
@@ -378,7 +381,7 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 | `goal_milestones(...)` | 25/50/75 % mit Betrag und „erreicht?“ | |
 | `months_saved(...)` | Wie viel früher man mit einer anderen Rate am Ziel ist | für den „Was wäre, wenn“-Regler |
 | `get_level(value)` | Level 1 bis 7 und Fortschritt zum nächsten | 13.040 € Spargeld → Level 4 „Vermögens-Ninja“ |
-| `get_badges(...)` | Die 7 Abzeichen und ob sie freigeschaltet sind | |
+| `get_badges(...)` | Die 8 Abzeichen und ob sie freigeschaltet sind | |
 | `savings_by_month(savings)` | Sparbuch pro Monat: rein, raus, Saldo | +400 und −150 im Nov → Saldo 250 |
 | `months_until(today, deadline)` | Monatsraten bis zum Zieldatum | 17.11.2026 → 1.7.2028: 20 |
 | `goal_plan(...)` | Nötige Rate, „auf Kurs?“, Monate zu spät | 6.960 € in 15 Monaten → 464,00 €; mit 400 € 3 Monate zu spät |
@@ -386,6 +389,11 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 | `history_in_range(history, today, days)` | Tageswerte der letzten n Tage | 30 Tage mit heute → ab vor 29 Tagen |
 | `history_summary(points)` | Veränderung, Rekord, Anzahl Tage; `None` unter 2 Punkten | |
 | `saving_streak(savings, today)` | Monate in Folge im Plus | laufender Monat noch leer → zählt ab Vormonat |
+| `simulate_future(...)` | Zeitreise: Stand für jeden Monat, mit Rendite auf das Depot | 400 €/Monat, 5 %, 10 Jahre → 80.697 € |
+| `purchasing_power(amount, inflation, months)` | Was ein späterer Betrag nach heutigen Preisen wert ist | 80.697 € in 10 Jahren bei 2 % → rund 66.200 € |
+| `cost_of_waiting(...)` | Was fehlt, wenn man später anfängt | 5 Jahre später, 10 Jahre Zeitraum → 34.620 € |
+| `purchase_check(...)` | Was ein Kauf kostet: Spartage, Arbeitsstunden, Ziel, Level | 549 € bei 400 €/Monat → 42 Tage |
+| `thought_through(wish)` | Wurde die Bedenkzeit eingehalten? | für das Abzeichen „Gut überlegt“ |
 | `find_new_achievements(...)` | Was ist neu und muss gefeiert werden? | |
 | `format_eur(value)` | Deutsches Zahlenformat | 1234.5 → „1.234,50 €“ |
 
@@ -401,6 +409,29 @@ kein Streamlit, kein Zufall. Das macht sie leicht zu testen und zu verstehen.
 - **Feiern nur einmal:** `find_new_achievements` vergleicht mit dem, was schon gefeiert
   wurde. Fällt man durch neue Schulden ein Level zurück und steigt wieder auf, gibt es
   keine zweite Feier. Nach einem Update wird nicht alles Alte auf einmal gefeiert.
+
+### Die Zeitreise: Rechnen mit Zinseszins
+
+`simulate_future` geht Monat für Monat vor: Erst wächst das Depot, dann kommt die Sparrate dazu.
+Drei Entscheidungen darin kannst du im Gespräch erklären:
+
+- **Monatsrendite über die 12. Wurzel:** 5 % im Jahr sind nicht 5 ÷ 12 % im Monat. Durch den
+  Zinseszins kämen sonst 5,12 % heraus. `(1 + 0.05) ** (1 / 12)` ergibt nach 12 Monaten genau 5 %.
+- **Lieber zu vorsichtig:** Nur das Depot bekommt eine Rendite. Für Krypto kann niemand seriös eine
+  annehmen. Die App nennt das Ergebnis immer Rechenbeispiel und zeigt auch die heutige Kaufkraft,
+  weil 660.000 € in 40 Jahren viel weniger wert sind, als sie klingen.
+- **Gegenproben in den Tests:** Mit 0 % Rendite muss die Zeitreise auf denselben Monat kommen wie
+  `months_to_goal`. Und die Schleife muss dasselbe ergeben wie die geschlossene Formel für
+  regelmäßige Raten.
+
+**Schnelle Regler:** Die Zeitreise läuft in einer Funktion mit `@st.fragment`. Schiebt man den Regler,
+startet Streamlit nur diese Funktion neu statt des ganzen Skripts.
+
+### Wünsche: warum die App das Nachdenken belohnt
+
+Das Abzeichen „Gut überlegt“ gibt es, sobald man 30 Tage gewartet hat, egal wie man sich entscheidet.
+Würde die App nur den Verzicht belohnen, könnte man Abzeichen sammeln, indem man sich Dinge
+„wünscht“, die man nie kaufen wollte. „Nicht ausgegeben“ bringt aus demselben Grund keine XP.
 
 ### Level-System
 
@@ -475,7 +506,7 @@ damit eine Frage nie endlos Rechenaufrufe (und Kosten) erzeugt.
 
 1. **Daten:** Was im `<finanzdaten>`-Block steht und dass immer der neueste gilt.
 2. **Zahlen:** Jede Zahl muss aus den Daten oder einem Tool stammen. Kann die App etwas
-   nicht berechnen (z. B. Zinsen oder Inflation), sagt der Assistent das ehrlich, statt zu raten.
+   nicht berechnen (z. B. Steuern oder Kreditzinsen), sagt der Assistent das ehrlich, statt zu raten.
 3. **Keine Anlageberatung:** Er erklärt Begriffe (ETF, Diversifikation), empfiehlt aber
    keine konkreten Käufe, Verkäufe oder Aufteilungen und verweist auf unabhängige Beratung.
    Anlageberatung ist in Deutschland reguliert und erlaubnispflichtig. Eine App ohne
@@ -544,7 +575,7 @@ berechnet das Kontrastverhältnis wie die Richtlinie und prüft es in beiden Var
 
 ### Handy-Ansicht
 
-Bei 390 px Breite geprüft. Die Tabs brechen auf zwei Zeilen um, Listeneinträge stellen den
+Bei 390 px Breite geprüft. Die Tabs brechen auf mehrere Zeilen um, Listeneinträge stellen den
 Betrag unter den Namen, und das Diagramm kommt ohne Legende aus, weil die Kacheln darunter
 dieselbe Information zeigen.
 
@@ -566,6 +597,7 @@ wurden. Dass man die eigene Arbeit kritisch prüft, ist im Gespräch ein starkes
 | `test_db.py` | Speichern, Lesen, Ändern, Löschen in einer frischen Test-Datenbank; Ablehnen negativer Beträge |
 | `test_assistant.py` | Datenkontext, Tools, Fehlerfälle und die Tool-Schleife mit einem **simulierten** Claude |
 | `test_abo.py` | Zugang über das Claude-Abo mit einem **simulierten** Agent SDK |
+| `test_app.py` | Die Oberfläche ohne Browser: Streamlits `AppTest` führt `app.py` aus, die Tests klicken und tippen per Python |
 | `test_theme.py` | `config.toml` passt zu `theme.py`, keine festen Farben im CSS, Kontrast nach WCAG |
 | `test_demo.py` | Beispieldaten sind vollständig und berühren nie die echte Datenbank |
 
@@ -582,7 +614,8 @@ den Client als Parameter annimmt (`client=None`). Das nennt man *Dependency Inje
 
 **Test mit echten Antworten:** Über den Claude-Login (`abo.py`) hat der Assistent am 24.12.2026 drei
 Fragen zu den Beispieldaten beantwortet, darunter eine Rückfrage. Alle Zahlen stimmten mit der App
-überein (z. B. 93 Monate bis 50.000 €). Der Weg über den API-Key ist noch nicht mit der echten API getestet.
+überein (z. B. 93 Monate bis 50.000 €). Später kamen zwei Fragen zu Zeitreise und Kauf-Check dazu, ebenfalls mit richtigen Zahlen.
+Der Weg über den API-Key ist noch nicht mit der echten API getestet.
 
 ---
 
@@ -644,7 +677,7 @@ keine. Das hier ist ein **Prototyp für eine Person auf einem Rechner**.
 | Daten unverschlüsselt in der Datei | Verschlüsselung der gespeicherten Daten |
 | Werte werden von Hand eingetragen | Anbindung an Banken über offene Schnittstellen (PSD2) oder Kurs-APIs für ETFs und Krypto |
 | Sammlerstücke sind Schätzwerte | Preisdaten aus Marktplätzen, Hinweis auf Unsicherheit |
-| Keine Zinsen, Renditen, Inflation | Erweiterung von `logic.py` und neue Tools für den Assistenten |
+| Zeitreise rechnet mit fester Rendite | Schwankungen simulieren (Monte-Carlo) und eine Spanne statt einer Linie zeigen; Steuern, Gebühren und Kreditraten einrechnen |
 | Streamlit ist für Prototypen gemacht | Für ein großes Produkt: eigenes Frontend (z. B. React) mit Python-Backend; `logic.py` und `db.py` bleiben |
 | KI-Kosten unbegrenzt | Limits pro Nutzer, Kosten-Monitoring, Caching |
 | Kein Monitoring | Logging, Fehlerberichte, Nutzungsstatistik (datenschutzkonform) |

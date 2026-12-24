@@ -57,8 +57,14 @@ auch dann auf, wenn du dir beim Ergebnis sicher bist.
 - Dauer bis zu einem Betrag, der nicht das gespeicherte Sparziel ist, oder mit einer anderen \
 Sparrate: berechne_monate_bis_betrag.
 - Nötige Sparrate, um einen Betrag in einer bestimmten Zeit zu erreichen: berechne_noetige_sparrate.
-- Braucht eine Frage eine Rechnung, die weder die Daten noch die Tools abdecken (z. B. Zinsen, \
-Rendite, Inflation), sag offen, dass die App das noch nicht berechnen kann, statt eine Zahl zu nennen.
+- Wie sich das Spargeld über Jahre mit Rendite entwickeln könnte: berechne_zukunft. Nimm Rendite und \
+Inflation aus „annahmen“, wenn der Nutzer nichts anderes nennt. Sag immer dazu, dass das ein \
+Rechenbeispiel mit angenommener Rendite ist und keine Prognose, und dass Kurse auch fallen können.
+- Ob oder wie stark sich ein Kauf auswirkt: pruefe_kauf. Erkläre die Folgen, aber entscheide nicht \
+für den Nutzer und mach ihm kein schlechtes Gewissen. Steht der Wunsch schon in „wuensche“, erwähne \
+die Bedenkzeit. Sonst kannst du auf die 30 Tage Bedenkzeit im Tab „🛒 Wünsche“ hinweisen.
+- Braucht eine Frage eine Rechnung, die weder die Daten noch die Tools abdecken (z. B. Steuern \
+oder Kreditzinsen), sag offen, dass die App das noch nicht berechnen kann, statt eine Zahl zu nennen.
 
 ## Keine Anlageberatung
 Du darfst Begriffe erklären (z. B. ETF, Diversifikation, Notgroschen) und beschreiben, wie das \
@@ -115,6 +121,42 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "berechne_zukunft",
+        "description": (
+            "Rechnet durch, wie hoch das Spargeld des Nutzers in einigen Jahren sein könnte, mit "
+            "monatlicher Sparrate, angenommener Rendite auf das Depot und Zinseszins. Gibt auch die "
+            "eigenen Einzahlungen, den Anteil der Rendite, die heutige Kaufkraft und das Level zurück. "
+            "Fehlt eine Angabe, nimm Sparrate, Rendite und Inflation aus <finanzdaten>."
+        ),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "jahre": {"type": "integer", "description": "Zeitraum in Jahren, 1 bis 40"},
+                "monatliche_sparrate_eur": {"type": "number", "description": "Sparrate pro Monat in Euro"},
+                "rendite_prozent": {"type": "number", "description": "Angenommene Rendite pro Jahr, 0 bis 10"},
+                "inflation_prozent": {"type": "number", "description": "Angenommene Inflation pro Jahr, 0 bis 10"},
+            },
+            "required": ["jahre", "monatliche_sparrate_eur", "rendite_prozent", "inflation_prozent"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "pruefe_kauf",
+        "description": (
+            "Berechnet, was ein Kauf für den Nutzer bedeutet: wie viele Tage er dafür spart, ob sich "
+            "sein Sparziel verschiebt, ob sein Level sinkt und was der Betrag in 10 Jahren mit der "
+            "angenommenen Rendite wert sein könnte. Nutze es bei Fragen wie „Kann ich mir das leisten?“."
+        ),
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {"preis_eur": {"type": "number", "description": "Preis in Euro"}},
+            "required": ["preis_eur"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -138,9 +180,10 @@ def uses_abo():
     return os.environ.get("ASSISTENT_ZUGANG", "").strip().lower() == "abo"
 
 
-def build_context(assets, debts, goal, today=None):
+def build_context(assets, debts, goal, today=None, wishes=(), assumptions=None):
     """Baut den Datenstand, den Claude zu jeder Frage bekommt. Alle Zahlen kommen aus logic.py."""
     today = today or date.today()
+    assumptions = assumptions or logic.DEFAULT_ASSUMPTIONS
     assets_total = logic.total_assets(assets)
     saved = logic.savings_total(assets, debts)  # zählt für Level und Sparziel
     by_category = logic.totals_by_category(assets)
@@ -169,6 +212,15 @@ def build_context(assets, debts, goal, today=None):
         "schulden": [
             {"name": d["name"], "art": d["category"], "betrag_eur": round(d["amount"], 2)}
             for d in debts
+        ],
+        "annahmen": {
+            "rendite_depot_prozent": assumptions["annual_return"],
+            "inflation_prozent": assumptions["inflation"],
+        },
+        "wuensche": [
+            {"name": w["name"], "preis_eur": round(w["price"], 2),
+             "bedenkzeit_noch_tage": logic.wish_wait(w, today)["days_left"]}
+            for w in wishes if w["status"] == "open"
         ],
         "sparziel": None,
     }
@@ -205,9 +257,66 @@ def format_user_message(question, context):
     return f"<finanzdaten>\n{data}\n</finanzdaten>\n\n{question}"
 
 
-def run_tool(name, tool_input, current_savings, today=None):
+def _number_between(value, low, high):
+    """Prüft Eingaben von Claude. bool ausschließen, denn True zählt in Python als Zahl 1."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+
+
+def run_tool(name, tool_input, current_savings, today=None, assets=(), debts=(), goal=None, assumptions=None):
     """Führt ein Tool aus. Gibt (ergebnis_dict, ist_fehler) zurück."""
     today = today or date.today()
+    assumptions = assumptions or logic.DEFAULT_ASSUMPTIONS
+
+    if name == "berechne_zukunft":
+        years, rate = tool_input.get("jahre"), tool_input.get("monatliche_sparrate_eur")
+        annual_return, inflation = tool_input.get("rendite_prozent"), tool_input.get("inflation_prozent")
+        if not isinstance(years, int) or not _number_between(years, 1, logic.MAX_YEARS):
+            return {"fehler": f"jahre muss eine ganze Zahl von 1 bis {logic.MAX_YEARS} sein."}, True
+        if not _number_between(rate, 0, 1_000_000):
+            return {"fehler": "monatliche_sparrate_eur muss eine Zahl ab 0 sein."}, True
+        if not (_number_between(annual_return, 0, 10) and _number_between(inflation, 0, 10)):
+            return {"fehler": "rendite_prozent und inflation_prozent müssen zwischen 0 und 10 liegen."}, True
+        months = years * 12
+        into_depot = assumptions["into_depot"]
+        end = logic.simulate_future(assets, debts, rate, annual_return, months, into_depot)[-1]
+        return {
+            "jahre": years,
+            "monatliche_sparrate_eur": round(rate, 2),
+            "sparrate_geht_ins": "Depot" if into_depot else "Bankkonto (ohne Rendite)",
+            "rendite_prozent": annual_return,
+            "inflation_prozent": inflation,
+            "spargeld_dann_eur": round(end["total"], 2),
+            "davon_startwert_und_einzahlungen_eur": round(end["paid_in"], 2),
+            "davon_rendite_eur": round(end["gains"], 2),
+            "entspricht_heutiger_kaufkraft_eur": round(
+                logic.purchasing_power(end["total"], inflation, months), 2),
+            "level_dann": logic.get_level(end["total"])["number"],
+            "zeitpunkt": logic.target_month(months, today),
+            "hinweis": "Rechenbeispiel mit angenommener Rendite, keine Prognose.",
+        }, False
+
+    if name == "pruefe_kauf":
+        price = tool_input.get("preis_eur")
+        if not _number_between(price, 0.01, 100_000_000):
+            return {"fehler": "preis_eur muss eine Zahl größer 0 sein."}, True
+        check = logic.purchase_check(price, current_savings, goal, assumptions["annual_return"])
+        return {
+            "preis_eur": round(price, 2),
+            "spargeld_vorher_eur": round(current_savings, 2),
+            "spargeld_nachher_eur": round(current_savings - price, 2),
+            # None bedeutet: Es gibt keine Sparrate, also lässt sich das nicht sagen
+            "so_viele_tage_sparst_du_dafuer": check["saving_days"],
+            "sparziel_verschiebt_sich_um_diese_tage": check["saving_days"] if check["delays_goal"] else 0,
+            "level_vorher": check["level_before"],
+            "level_nachher": check["level_after"],
+            f"wert_in_{logic.WISH_FUTURE_YEARS}_jahren_eur": round(check["future_value"], 2),
+            "angenommene_rendite_prozent": assumptions["annual_return"],
+        }, False
+
+    if name not in {tool["name"] for tool in TOOLS}:
+        valid = ", ".join(tool["name"] for tool in TOOLS)
+        return {"fehler": f"Unbekanntes Tool: {name}. Verfügbar sind: {valid}"}, True
+
     target = tool_input.get("zielbetrag_eur")
     if not isinstance(target, (int, float)) or target <= 0:
         return {"fehler": "zielbetrag_eur muss eine Zahl größer 0 sein."}, True
@@ -234,27 +343,24 @@ def run_tool(name, tool_input, current_savings, today=None):
             result["voraussichtlich_erreicht_im"] = logic.target_month(months, today)
         return result, False
 
-    if name == "berechne_noetige_sparrate":
-        months = tool_input.get("monate")
-        if not isinstance(months, int) or months < 1:
-            return {"fehler": "monate muss eine ganze Zahl ab 1 sein."}, True
-        rate = logic.required_monthly_rate(current_savings, target, months)
-        result = {
-            "aktuelles_spargeld_eur": round(current_savings, 2),
-            "zielbetrag_eur": round(target, 2),
-            "monate": months,
-            "noetige_sparrate_eur": rate,
-            "erreicht_im": logic.target_month(months, today),
-        }
-        if rate == 0:
-            result["hinweis"] = "Der Betrag ist bereits erreicht."
-        return result, False
-
-    valid = ", ".join(tool["name"] for tool in TOOLS)
-    return {"fehler": f"Unbekanntes Tool: {name}. Verfügbar sind: {valid}"}, True
+    # Bleibt noch berechne_noetige_sparrate
+    months = tool_input.get("monate")
+    if not isinstance(months, int) or months < 1:
+        return {"fehler": "monate muss eine ganze Zahl ab 1 sein."}, True
+    rate = logic.required_monthly_rate(current_savings, target, months)
+    result = {
+        "aktuelles_spargeld_eur": round(current_savings, 2),
+        "zielbetrag_eur": round(target, 2),
+        "monate": months,
+        "noetige_sparrate_eur": rate,
+        "erreicht_im": logic.target_month(months, today),
+    }
+    if rate == 0:
+        result["hinweis"] = "Der Betrag ist bereits erreicht."
+    return result, False
 
 
-def ask(question, history, assets, debts, goal, client=None):
+def ask(question, history, assets, debts, goal, client=None, wishes=(), assumptions=None):
     """Stellt Claude eine Frage und gibt eine Answer zurück.
 
     history ist der bisherige Gesprächsverlauf im API-Format (Liste von Nachrichten).
@@ -262,14 +368,14 @@ def ask(question, history, assets, debts, goal, client=None):
     unverändert, damit kein halbes Gespräch zurückbleibt.
     """
     if client is None and uses_abo():
-        return ask_with_abo(question, history, assets, debts, goal)
+        return ask_with_abo(question, history, assets, debts, goal, wishes=wishes, assumptions=assumptions)
     if client is None:
         if not has_api_key():
             raise MissingApiKeyError()
         client = anthropic.Anthropic()  # liest ANTHROPIC_API_KEY aus der Umgebung
 
     current = logic.savings_total(assets, debts)
-    context = build_context(assets, debts, goal)
+    context = build_context(assets, debts, goal, wishes=wishes, assumptions=assumptions)
     # Kopie des Verlaufs: Wir arbeiten darauf und übernehmen sie erst am Ende.
     messages = history + [{"role": "user", "content": format_user_message(question, context)}]
     tool_calls = []
@@ -296,7 +402,8 @@ def ask(question, history, assets, debts, goal, client=None):
         results = []
         for block in response.content:
             if block.type == "tool_use":
-                result, is_error = run_tool(block.name, block.input, current)
+                result, is_error = run_tool(block.name, block.input, current, assets=assets, debts=debts,
+                                            goal=goal, assumptions=assumptions)
                 tool_calls.append((block.name, block.input, result))
                 results.append({
                     "type": "tool_result",
@@ -319,15 +426,17 @@ def ask(question, history, assets, debts, goal, client=None):
     return Answer(text or "Ich habe leider keine Antwort erhalten.", tool_calls)
 
 
-def ask_with_abo(question, history, assets, debts, goal, query=None):
+def ask_with_abo(question, history, assets, debts, goal, query=None, wishes=(), assumptions=None):
     """Wie ask(), aber über das eigene Claude-Abo. Die Tool-Schleife übernimmt hier das Agent SDK.
 
     Der Verlauf merkt sich nur Fragen und Antworten. Den Datenstand hängen wir jedes Mal frisch an.
     """
     current = logic.savings_total(assets, debts)
-    message = format_user_message(question, build_context(assets, debts, goal))
+    message = format_user_message(
+        question, build_context(assets, debts, goal, wishes=wishes, assumptions=assumptions))
     text, calls = abo.ask(message, history, SYSTEM_PROMPT, TOOLS,
-                          lambda name, tool_input: run_tool(name, tool_input, current),
+                          lambda name, tool_input: run_tool(name, tool_input, current, assets=assets, debts=debts,
+                                                            goal=goal, assumptions=assumptions),
                           MODEL, EFFORT, query=query)
     text = (text or "").strip() or "Dazu kann ich leider nichts sagen. Frag mich gern etwas anderes. 🙂"
     history += [{"role": "user", "content": question}, {"role": "assistant", "content": text}]

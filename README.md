@@ -13,9 +13,13 @@ Aufgenommen mit den Beispieldaten aus dem Demo-Modus.
 
 *Dein Zimmer: Jedes Möbelstück steht für einen Teil deines Vermögens. Ein Klick zeigt, was drin ist.*
 
+![Zeitreise: das Zimmer im Jahr 2066, die Figur mit Brille, grauen Schläfen und Krone](docs/screenshots/zukunft.jpg)
+
+*Die Zeitreise: So könnten dein Spargeld, dein Zimmer und du selbst in 40 Jahren aussehen (Rechenbeispiel).*
+
 | Startseite | Level und Abzeichen |
 |---|---|
-| ![Dashboard mit Nettovermögen und Kennzahl-Karten](docs/screenshots/dashboard.jpg) | ![XP-Leiste, Level-Stufen und Abzeichen-Galerie](docs/screenshots/gamification.jpg) |
+| ![Dashboard mit Nettovermögen und Kennzahl-Karten](docs/screenshots/dashboard.jpg) | ![Level-Stufen und Abzeichen-Galerie](docs/screenshots/gamification.jpg) |
 | **Vermögen** | **Sparziel** |
 | ![Donut-Diagramm und Kategorie-Kacheln](docs/screenshots/vermoegen.jpg) | ![Fortschrittsring mit Meilensteinen](docs/screenshots/sparziel.jpg) |
 
@@ -45,7 +49,7 @@ Aufgenommen mit den Beispieldaten aus dem Demo-Modus.
     Sparziel-Karte auf der Übersicht zeigt „auf Kurs ✓“ oder die nötige Rate
 
     ![Zieldatum mit nötiger Sparrate, Warnung und Button zum Übernehmen](docs/screenshots/zieldatum.jpg)
-- **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 7 Abzeichen
+- **Gamification:** 7 Level (vom Sparschwein-Rookie bis zum Six-Figure-Champion) und 8 Abzeichen
 - **Lokale Speicherung** in einer SQLite-Datei (`finanzen.db`)
 
 ## Erster Start: Onboarding und leere Zustände
@@ -74,7 +78,7 @@ Vermögenswerte in acht Kategorien (vom ETF-Sparplan bis zur Jeansjacke), ein Au
 ein Ratenkauf, ein Sparziel bei 65 % mit Zieldatum in 15 Monaten (knapp verfehlt, damit
 man den Vorschlag einer höheren Sparrate sieht), ein Verlauf des Nettovermögens über ein halbes Jahr
 (mit Kursrutsch), ein Sparbuch über sechs Monate mit einer Serie von
-5 Monaten, Level 4 und 6 von 7 Abzeichen. Seit gestern gibt es
+5 Monaten, Level 4 und 7 von 8 Abzeichen, dazu vier Wünsche (zwei offen, zwei entschieden). Seit gestern gibt es
 ein kleines Plus, damit auch die Veränderung im Kopfbereich etwas zeigt.
 
 - Die Beispieldaten liegen in einer **eigenen Datei `demo.db`**. Deine echten Daten in
@@ -197,6 +201,45 @@ wann Geld dazukommt oder rausgeht.
 - Die Rechnungen (`savings_by_month`, `saving_streak`) stehen in `logic.py` und sind getestet,
   auch über den Jahreswechsel
 
+## Wünsche: erst nachdenken, dann kaufen
+
+Viele Apps wollen, dass du mehr ausgibst. Der Tab **🛒 Wünsche** macht das Gegenteil: Er zeigt vor
+einem Kauf, was er wirklich kostet, und gibt dir 30 Tage Bedenkzeit.
+
+![Kauf-Check: Sparzeit, Arbeitszeit und Wert in 10 Jahren](docs/screenshots/wuensche.jpg)
+
+- **Kauf-Check:** Preis eintippen und sehen, wie lange du dafür sparst, wie viele Stunden du dafür
+  arbeitest (wenn du deinen Stundenlohn einträgst), was in 10 Jahren daraus werden könnte, um wie
+  viele Tage sich dein Sparziel verschiebt und ob du ein Level verlierst
+- **30 Tage Bedenkzeit:** Der Wunsch kommt auf die Liste, ein Balken zeigt die Wartezeit. Ist sie
+  vorbei, erinnert dich ein 🔔 in der Kopfzeile
+- **Entscheiden:** Kaufen oder verzichten, beides ist in Ordnung. Auf Wunsch kommt der Betrag gleich
+  ins Sparbuch und auf ein Konto, alles in einer Transaktion
+- **Abzeichen „Gut überlegt“ 🧘:** Belohnt wird das Nachdenken, nicht der Verzicht. Es zählt also
+  auch, wenn du nach 30 Tagen kaufst
+- **Nicht ausgegeben:** Die App zählt mit, wie viel du durch Verzicht behalten hast. Das bringt keine
+  XP, denn nicht ausgegeben ist noch nicht gespart
+
+## Zukunft: die Zeitreise
+
+Im Tab **🔮 Zukunft** schiebst du einen Regler bis zu 40 Jahre nach vorn. Das Pixel-Zimmer richtet
+sich nach dem Level von dann ein, und deine Figur altert mit (graue Schläfen ab 45, Brille ab 55,
+graue Haare ab 65), wenn du dein Geburtsjahr einträgst.
+
+![Stationen und Diagramm mit und ohne Rendite](docs/screenshots/zukunft-weg.jpg)
+
+- **Großer Betrag oben:** Spargeld zum gewählten Zeitpunkt, davon Rendite, und was es nach heutigen
+  Preisen wert wäre
+- **Deine Stationen:** wann du welches Level und dein Sparziel erreichst, mit deinem Alter
+- **Dein Weg dorthin:** Diagramm mit und ohne Rendite. So sieht man den Zinseszins
+- **Was Warten kostet:** wie viel am Ende fehlt, wenn du erst in 5 Jahren anfängst
+- **Annahmen** (Rendite 5 %, Inflation 2 %, Sparrate ins Depot oder aufs Konto) sind änderbar.
+  Der Assistent rechnet mit denselben Werten
+
+**Das ist ein Rechenbeispiel, keine Prognose.** Bewusst vereinfacht: Nur das Depot bekommt eine
+Rendite, Krypto und Bankkonto bleiben gleich, Schulden ändern sich nicht, Steuern, Gebühren und
+Kursschwankungen fehlen. Der Tab Sparziel rechnet weiter ohne Rendite, also vorsichtiger.
+
 ## Funktionen (Etappe 2): KI-Finanzassistent
 
 - Neuer Tab **✨ Assistent** mit Chat. Fragen in normaler Sprache, z. B.
@@ -266,7 +309,7 @@ deine Finanzfragen über diese Organisation. Prüfen kannst du es mit `… claud
 (`subscriptionType`).
 
 Die App sieht dein Passwort nie; den Login verwaltet Claude Code selbst. Ein vorhandener API-Key
-wird in diesem Modus nicht benutzt. Claude darf dabei nur die beiden Rechen-Tools der App aufrufen,
+wird in diesem Modus nicht benutzt. Claude darf dabei nur die vier Rechen-Tools der App aufrufen,
 keine Dateien lesen und keine Befehle ausführen.
 
 **Wichtig:** Das ist nur für dich gedacht. Laut
@@ -274,8 +317,9 @@ keine Dateien lesen und keine Befehle ausführen.
 keinen claude.ai-Login anbieten. Sobald andere die App benutzen, gilt Weg 1.
 
 **Datenschutz:** Wenn du den Assistenten nutzt, werden deine erfassten Vermögenswerte
-und Schulden (jeweils Name, Kategorie, Betrag), dein Sparziel und deine Frage an die Claude API von Anthropic
-gesendet. Ohne Nutzung des Assistenten verlässt nichts deinen Rechner.
+und Schulden (jeweils Name, Kategorie, Betrag), dein Sparziel, deine offenen Wünsche (Name, Preis),
+deine Annahmen zu Rendite und Inflation und deine Frage an die Claude API von Anthropic
+gesendet. Geburtsjahr und Stundenlohn werden nicht gesendet. Ohne Nutzung des Assistenten verlässt nichts deinen Rechner.
 
 ## Installation und Start
 
@@ -320,6 +364,8 @@ Die Tests liegen in `tests/` und brauchen weder einen API-Key noch Internet:
   simulierten Claude statt der echten API
 - `test_abo.py`: Zugang über das Claude-Abo mit einem simulierten Agent SDK: Verlauf, erlaubte
   Tools, Fehlermeldungen
+- `test_app.py`: klickt sich ohne Browser durch die Oberfläche (Streamlits `AppTest`): alle Tabs,
+  leere App, Zeitreise, Kauf-Check, Entscheidung mit Buchung, Wechsel aus dem Demo-Modus
 - `test_theme.py`: Designsystem, `config.toml` und CSS passen zusammen
 - `test_demo.py`: Beispieldaten sind vollständig (Kategorien, Kredit, Sparziel, Abzeichen),
   starten jedes Mal frisch und berühren nie die echte Datenbank; `db.Database` bleibt an
@@ -389,7 +435,7 @@ Neue Gestaltung bitte immer über Tokens: Wert in `theme.py` ergänzen, in `app.
 **Handy-Ansicht** (geprüft bei 390 px Breite, Regeln im Block `@media (max-width: 640px)`
 am Ende von `app.css`; ab dieser Breite stapelt Streamlit die Spalten untereinander):
 
-- **Tabs** brechen auf zwei Zeilen um, statt seitlich zu scrollen. Sonst wäre der Assistent
+- **Tabs** brechen auf mehrere Zeilen um, die Chips darüber sind kleiner, statt seitlich zu scrollen. Sonst wäre der Assistent
   hinter dem Rand versteckt.
 - **Überschriften** sind kleiner, damit sie nicht über drei Zeilen laufen.
 - **Listeneinträge:** Der Betrag steht unter dem Namen, sodass der Name die ganze Breite
@@ -410,9 +456,9 @@ Warum das so ist, steht im [Design-Review](docs/design-review.md).
 | Datei | Aufgabe |
 |---|---|
 | `app.py` | Die Oberfläche: Formulare, Kennzahlen, Diagramm, Fortschrittsbalken, Abzeichen, Chat |
-| `logic.py` | Reine Rechenlogik: Vermögen, Möbel und Einrichtung pro Level im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Level, Abzeichen, Euro-Formatierung |
-| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung; `Database` bindet alles an eine Datei |
-| `home_scene.py` | Das Pixel-Zimmer auf der Startseite: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
+| `logic.py` | Reine Rechenlogik: Vermögen, Möbel und Einrichtung pro Level im Pixel-Zimmer, Sparbuch pro Monat und Serie, Zeiträume und Rekord im Verlauf, Schulden, Nettovermögen, Monate bis zum Ziel, nötige Sparrate, Plan bis zum Zieldatum, Meilensteine, gesparte Monate bei anderer Rate, Zeitreise mit Rendite und Inflation, Kauf-Check und Bedenkzeit, Level, Abzeichen, Euro-Formatierung |
+| `db.py` | Datenbankzugriff: Tabellen anlegen, Vermögen und Schulden speichern, lesen, ändern und löschen, Sparziel speichern, Sparbuch mit Kontobuchung, Wunschliste; `Database` bindet alles an eine Datei |
+| `home_scene.py` | Das Pixel-Zimmer auf der Startseite und in der Zeitreise: SVG-Grafik, Klickflächen und die Komponente, die Klicks an Python meldet |
 | `demo.py` | Beispieldaten für den Demo-Modus, in eigener Datei `demo.db` |
 | `tests/` | Automatische Tests mit pytest |
 | `assistant.py` | KI-Anbindung: Systemprompt, Datenkontext, Rechen-Tools, Aufruf der Claude API, Fehlermeldungen |
@@ -449,9 +495,10 @@ Claude formuliert die Antwort mit genau diesen Zahlen
 - **Datenkontext:** Bei jeder Frage geht ein frischer JSON-Block mit Vermögen, Schulden,
   Nettovermögen, Kategorien samt Anteil, allen Vermögenswerten und Schulden und dem Sparziel (inkl. fehlendem Betrag,
   Fortschritt und Monaten bis zum Ziel) mit. Alle Werte darin berechnet `logic.py`.
-- **Tools:** Für Fragen, deren Antwort nicht schon im Kontext steht, hat Claude zwei Werkzeuge:
-  `berechne_monate_bis_betrag` (Dauer bis zu einem beliebigen Betrag) und
-  `berechne_noetige_sparrate` (Sparrate für einen Betrag in N Monaten). Claude entscheidet,
+- **Tools:** Für Fragen, deren Antwort nicht schon im Kontext steht, hat Claude vier Werkzeuge:
+  `berechne_monate_bis_betrag` (Dauer bis zu einem beliebigen Betrag),
+  `berechne_noetige_sparrate` (Sparrate für einen Betrag in N Monaten), `berechne_zukunft`
+  (Spargeld in N Jahren mit Rendite und Inflation) und `pruefe_kauf` (Folgen eines Kaufs). Claude entscheidet,
   wann es sie aufruft; ausgeführt werden sie lokal in Python.
 - **Systemprompt:** legt Rolle, Umgang mit den Daten, das Rechenverbot, die Grenze zur
   Anlageberatung und den Stil fest (siehe `SYSTEM_PROMPT` in `assistant.py`).
@@ -471,10 +518,15 @@ Claude formuliert die Antwort mit genau diesen Zahlen
   Beispiel: 4.700 € auf Konto und Depot, 420 € in Sneakern, 620 € Schulden, Ziel 12.000 €,
   250 € pro Monat → Spargeld 4.080 € → 7.920 € fehlen → 7.920 ÷ 250 = 31,68 → **32 Monate**.
   Ist das Ziel schon erreicht, sind es 0 Monate. Bei einer Sparrate von 0 € wird es nie erreicht.
+- **Zeitreise:** Monat für Monat wächst das Depot um die Monatsrendite, dann kommt die Sparrate dazu.
+  Die Monatsrendite ist die 12. Wurzel: (1 + 5 %)^(1/12), damit im Jahr genau 5 % herauskommen.
+  Beispiel (Demo): 13.040 € Spargeld, 400 € pro Monat, 5 % → nach 10 Jahren 80.697 €, davon 19.657 € Rendite.
+- **Kaufkraft** = Betrag ÷ (1 + Inflation)^Jahre.
+- **Sparzeit eines Wunsches** = Preis ÷ Sparrate, in Tage umgerechnet und aufgerundet. 549 € bei 400 € → 42 Tage.
 
 ## Datenbank
 
-Sechs Tabellen in `finanzen.db`:
+Sieben Tabellen in `finanzen.db`:
 
 - `assets`: `id`, `name`, `category`, `value`, `created_at`
 - `debts`: `id`, `name`, `category`, `amount` (positiv gespeichert), `created_at`
@@ -484,6 +536,8 @@ Sechs Tabellen in `finanzen.db`:
 - `goal`: genau eine Zeile (`id = 1`) mit `name`, `target`, `monthly_rate`, `deadline` (optional)
 - `savings`: `id`, `day`, `amount` (positiv eingezahlt, negativ entnommen, nie 0), `note`,
   `asset_id` (auf welches Konto gebucht, sonst leer)
+- `wishes`: `id`, `name`, `price`, `added` (Beginn der Bedenkzeit), `status` (`open`, `bought`,
+  `skipped`), `decided` (Tag der Entscheidung)
 
 Fehlende Tabellen legt die App beim Start an, eine Datenbank aus Etappe 1 oder 2 bekommt
 die Schulden-Tabelle also automatisch dazu. Fehlt einer älteren Datenbank die Spalte

@@ -244,6 +244,18 @@ SVG = """
     <rect fill="#334155" x="81" y="79" width="11" height="7"/>
     <rect fill="#1E293B" x="86" y="81" width="1" height="5"/>
     <rect fill="#F8FAFC" x="80" y="86" width="6" height="2"/><rect fill="#F8FAFC" x="87" y="86" width="6" height="2"/>
+    <!-- Zeitreise: Mit dem Alter kommen graue Schläfen, eine Brille und graue Haare (data-min-age) -->
+    <g data-min-age="45" fill="#9CA3AF">
+      <rect x="80" y="60" width="2" height="3"/><rect x="90" y="58" width="2" height="3"/>
+    </g>
+    <g data-min-age="55" fill="#7C3AED">
+      <rect x="83" y="62" width="3" height="1"/><rect x="87" y="62" width="3" height="1"/>
+      <rect x="83" y="65" width="3" height="1"/><rect x="87" y="65" width="3" height="1"/>
+      <rect x="86" y="63" width="1" height="1"/>
+    </g>
+    <g data-min-age="65" fill="#E5E7EB">
+      <rect x="81" y="57" width="11" height="4"/><rect x="80" y="59" width="2" height="4"/>
+    </g>
     <!-- Level 7: Krone -->
     <g data-min-level="7" fill="#F59E0B">
       <rect x="82" y="55" width="9" height="2"/>
@@ -262,7 +274,7 @@ HOTSPOT_BUTTONS = "".join(
 
 HTML = f"""
 <div class="home" data-mode="dark">
-  <div class="scene">{SVG}{HOTSPOT_BUTTONS}<div class="bubble">Klick auf ein Möbel!</div></div>
+  <div class="scene">{SVG}{HOTSPOT_BUTTONS}<div class="bubble"></div><div class="flash"></div></div>
   <div class="legend">
     {"".join(f'<button class="item" type="button" data-room="{key}"><span class="item-emoji">{room["emoji"]}</span>'
              f'<span class="item-text"><span class="item-name">{room["name"]}</span>'
@@ -346,6 +358,8 @@ CSS = """
 .tag-value { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .spot:hover .tag, .spot:focus-visible .tag { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+.home.static .spot, .home.static .item { cursor: default; }
+
 /* Sprechblase der Figur */
 .bubble {
     position: absolute;
@@ -363,6 +377,12 @@ CSS = """
 }
 @container (max-width: 520px) { .bubble { display: none; } }
 
+/* Zeitsprung: kurzer Lichtblitz, wenn sich in der Zeitreise das Jahr ändert */
+.flash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+         background: radial-gradient(circle, #FFFFFF, var(--color-primary)); }
+.flash.go { animation: warp .55s ease-out; }
+@keyframes warp { 0% { opacity: .75; } 100% { opacity: 0; } }
+
 /* Kleine Bewegungen: Figur wippt, Münzen funkeln. Aus, wenn das System "weniger Bewegung" will. */
 .hero-char { animation: bob 2.4s ease-in-out infinite; }
 .sparkle { animation: blink 1.6s steps(2) infinite; }
@@ -370,10 +390,12 @@ CSS = """
 .bulb { animation: blink 2.4s steps(2) infinite; }
 .bulb.b2 { animation-delay: .8s; } .bulb.b3 { animation-delay: 1.6s; }
 @keyframes bob { 50% { transform: translateY(-1px); } }
-@keyframes float { 50% { transform: translate(-50%, calc(-100% - 3px)); } }
+/* translate statt transform: Die Position der Blase (in %) bleibt so aus der Animation heraus.
+   Sonst merkt sich der Browser die Breite der anfangs leeren Blase, und sie verrutscht. */
+@keyframes float { 50% { translate: 0 -3px; } }
 @keyframes blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-    .hero-char, .sparkle, .bubble, .bulb { animation: none; }
+    .hero-char, .sparkle, .bubble, .bulb, .flash.go { animation: none; }
 }
 
 /* Legende unter dem Bild: dieselben Möbel als Liste mit Beträgen, gut lesbar auch am Handy */
@@ -413,6 +435,20 @@ export default function ({ parentElement, data, setTriggerValue }) {
     for (const el of root.querySelectorAll("[data-min-level]")) {
         el.style.display = data.level >= Number(el.dataset.minLevel) ? "" : "none";
     }
+    for (const el of root.querySelectorAll("[data-min-age]")) {
+        el.style.display = (data.age ?? 0) >= Number(el.dataset.minAge) ? "" : "none";
+    }
+    root.querySelector(".bubble").textContent = data.bubble;
+    root.classList.toggle("static", !data.clickable);
+    root._clickable = data.clickable;
+    // Neues Jahr in der Zeitreise: Animation neu starten (Klasse weg, Layout lesen, Klasse dran)
+    if (data.year !== null && root.dataset.year && root.dataset.year !== String(data.year)) {
+        const flash = root.querySelector(".flash");
+        flash.classList.remove("go");
+        void flash.offsetWidth;
+        flash.classList.add("go");
+    }
+    root.dataset.year = data.year ?? "";
     // Die neueste Funktion merken; die Klick-Handler unten werden nur einmal angelegt.
     root._send = setTriggerValue;
 
@@ -421,7 +457,8 @@ export default function ({ parentElement, data, setTriggerValue }) {
         // textContent statt innerHTML: Text wird nie als HTML ausgeführt.
         for (const spot of root.querySelectorAll(`.spot[data-room="${key}"]`)) {
             spot.querySelector(".tag-name").textContent = room.name;
-            spot.querySelector(".tag-value").textContent = filled ? room.amount : "leer · hier klicken";
+            spot.querySelector(".tag-value").textContent = filled ? room.amount
+                : data.clickable ? "leer · hier klicken" : "leer";
             spot.setAttribute("aria-label", `${room.name}: ${filled ? room.amount : "noch leer"}`);
         }
         root.querySelector(`.obj[data-room="${key}"]`).classList.toggle("empty", !filled);
@@ -452,7 +489,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
             el.addEventListener("mouseleave", () => highlight(key, false));
             el.addEventListener("focus", () => highlight(key, true));
             el.addEventListener("blur", () => highlight(key, false));
-            el.addEventListener("click", () => root._send("room", key));
+            el.addEventListener("click", () => { if (root._clickable) root._send("room", key); });
         }
     }
 }
@@ -461,21 +498,27 @@ export default function ({ parentElement, data, setTriggerValue }) {
 _component = st.components.v2.component("home_scene", html=HTML, css=CSS, js=JS)
 
 
-def home_scene(assets, theme_mode, level_number, key="home_scene"):
+def home_scene(assets, theme_mode, level_number, key="home_scene", bubble="Klick auf ein Möbel!",
+               year=None, age=None, decimals=2, clickable=True):
     """Zeigt das Zimmer und gibt den Schlüssel des angeklickten Möbelstücks zurück (sonst None).
 
     Den Wert gibt es nur in dem einen Durchlauf direkt nach dem Klick (ein "Trigger"),
     danach ist er wieder None. So öffnet sich der Dialog genau einmal.
+
+    Für die Zeitreise: year löst beim Wechsel den Zeitsprung aus, age lässt die Figur altern,
+    bubble ist ihr Text. Mit clickable=False zeigen die Möbel nur ihre Werte.
     """
     totals = logic.room_totals(assets)
     rooms = {
         room_key: {
             "name": room["name"],
-            "amount": logic.format_eur(totals[room_key]["total"]),
+            "amount": logic.format_eur(totals[room_key]["total"], decimals),
             "count": totals[room_key]["count"],
         }
         for room_key, room in logic.ROOMS.items()
     }
-    result = _component(data={"mode": theme_mode, "rooms": rooms, "level": level_number}, key=key,
+    result = _component(data={"mode": theme_mode, "rooms": rooms, "level": level_number,
+                              "bubble": bubble, "year": year, "age": age,
+                              "clickable": clickable}, key=key,
                         on_room_change=lambda: None)
     return result.room

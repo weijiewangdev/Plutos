@@ -326,3 +326,153 @@ def test_new_room_upgrades():
     assert [u[2] for u in logic.new_room_upgrades(2, 4)] == ["Zimmerpflanze", "Teppich"]
     assert logic.new_room_upgrades(4, 4) == []
     assert logic.new_room_upgrades(5, 3) == []   # Abstieg feiert nichts
+
+
+# --- Zeitreise ---------------------------------------------------------------
+
+def test_format_eur_without_cents():
+    assert logic.format_eur(1234.5, 0) == "1.234 €"
+    assert logic.format_eur(-1234567.8, 0) == "-1.234.568 €"
+
+
+def test_monthly_factor_gives_exactly_the_annual_return():
+    assert round(logic.monthly_factor(5) ** 12, 10) == 1.05
+    assert logic.monthly_factor(0) == 1
+
+
+def test_future_without_return_is_just_saving():
+    points = logic.simulate_future(ASSETS, DEBTS, 100, 0, 24)
+    assert len(points) == 25
+    assert points[0]["total"] == logic.savings_total(ASSETS, DEBTS) == 3700.0
+    assert points[24]["total"] == 3700.0 + 2400
+    assert points[24]["gains"] == 0
+
+
+def test_only_the_depot_earns_a_return():
+    end = logic.simulate_future(ASSETS, DEBTS, 0, 10, 12)[-1]
+    assert round(end["depot"], 2) == 3520.0      # 3.200 € + 10 %
+    assert end["bank"] == 1500.0
+    assert round(end["total"], 2) == 4020.0      # Schulden bleiben gleich, Sneaker zählen nicht
+    assert round(end["gains"], 2) == 320.0
+
+
+def test_saving_into_bank_account_earns_nothing():
+    in_bank = logic.simulate_future([], [], 100, 5, 120, into_depot=False)[-1]
+    in_depot = logic.simulate_future([], [], 100, 5, 120, into_depot=True)[-1]
+    assert in_bank["total"] == 12000
+    assert in_depot["total"] > in_bank["total"]
+    # Gegenprobe mit der Formel für regelmäßige Raten: Rate · (q^n − 1) / (q − 1)
+    q = logic.monthly_factor(5)
+    assert round(in_depot["total"], 6) == round(100 * (q ** 120 - 1) / (q - 1), 6)
+
+
+def test_future_agrees_with_goal_without_return():
+    """Ohne Rendite müssen Zeitreise und Sparziel auf denselben Monat kommen."""
+    points = logic.simulate_future(ASSETS, DEBTS, 150, 0, 480)
+    saved = logic.savings_total(ASSETS, DEBTS)
+    assert logic.first_month_reaching(points, 10000) == logic.months_to_goal(saved, 10000, 150)
+
+
+def test_first_month_reaching():
+    points = logic.simulate_future([], [], 100, 0, 12)
+    assert logic.first_month_reaching(points, 0) == 0
+    assert logic.first_month_reaching(points, 250) == 3
+    assert logic.first_month_reaching(points, 5000) is None
+
+
+def test_future_levels_lists_only_new_levels():
+    points = logic.simulate_future(ASSETS, DEBTS, 500, 0, 480)
+    now = logic.get_level(points[0]["total"])["number"]
+    arrivals = logic.future_levels(points)
+    assert [number for number, _ in arrivals] == list(range(now + 1, len(logic.LEVELS) + 1))
+    for number, month in arrivals:
+        assert logic.get_level(points[month]["total"])["number"] >= number
+        assert logic.get_level(points[month - 1]["total"])["number"] < number
+
+
+def test_future_assets_replaces_only_money():
+    point = logic.simulate_future(ASSETS, DEBTS, 100, 5, 12)[-1]
+    by_category = logic.totals_by_category(logic.future_assets(ASSETS, point))
+    assert by_category == {"Sneaker": 300.0, "Depot": point["depot"], "Bankkonto": 1500.0}
+
+
+def test_purchasing_power():
+    assert round(logic.purchasing_power(1020, 2, 12), 6) == 1000
+    assert logic.purchasing_power(1000, 0, 120) == 1000
+
+
+def test_cost_of_waiting():
+    without_return = logic.cost_of_waiting([], [], 100, 0, 240, 60)
+    assert without_return["less"] == without_return["own"] == 6000
+    assert without_return["growth"] == 0
+    with_return = logic.cost_of_waiting(ASSETS, DEBTS, 100, 5, 240, 60)
+    assert with_return["growth"] > 0
+    # Das vorhandene Geld wächst in beiden Fällen gleich, darf also keine Rolle spielen
+    assert round(with_return["less"], 4) == round(logic.cost_of_waiting([], [], 100, 5, 240, 60)["less"], 4)
+
+
+# --- Wünsche -----------------------------------------------------------------
+
+WISH_GOAL = {"name": "Reise", "target": 5000.0, "monthly_rate": 100.0}
+
+
+def make_wish(added, decided=None, status="open", price=100.0):
+    return {"id": 1, "name": "Uhr", "price": price, "added": added, "decided": decided, "status": status}
+
+
+def test_purchase_check():
+    check = logic.purchase_check(200, 3700, WISH_GOAL, 5, hourly_wage=20)
+    assert check["saving_days"] == 61                     # zwei Monatsraten
+    assert check["delays_goal"] is True
+    assert check["goal_share"] == 0.04
+    assert check["work_hours"] == 10
+    assert round(check["future_value"], 2) == 325.78      # 200 € · 1,05^10
+
+
+def test_purchase_check_without_goal_or_wage():
+    check = logic.purchase_check(200, 3700, None, 5)
+    assert (check["saving_days"], check["goal_share"], check["work_hours"]) == (None, None, None)
+    assert check["delays_goal"] is False
+
+
+def test_purchase_does_not_delay_a_goal_that_stays_reached():
+    assert logic.purchase_check(200, 5200, WISH_GOAL, 5)["delays_goal"] is False   # genau 5.000 € bleiben
+    assert logic.purchase_check(201, 5200, WISH_GOAL, 5)["delays_goal"] is True
+
+
+def test_purchase_can_cost_a_level():
+    threshold = logic.LEVELS[2][0]
+    check = logic.purchase_check(100, threshold + 50, None, 5)
+    assert (check["level_before"], check["level_after"]) == (3, 2)
+
+
+def test_wish_wait_counts_down():
+    wish = make_wish(date(2026, 1, 1))
+    assert logic.wish_wait(wish, date(2026, 1, 1)) == {"days_left": 30, "progress": 0.0}
+    assert logic.wish_wait(wish, date(2026, 1, 16)) == {"days_left": 15, "progress": 0.5}
+    assert logic.wish_wait(wish, date(2026, 3, 1)) == {"days_left": 0, "progress": 1.0}
+
+
+def test_thoughtful_badge_rewards_waiting_not_skipping():
+    def unlocked(wish):
+        badges = logic.get_badges([], [], None, wishes=[wish])
+        return next(b for b in badges if b["key"] == "thoughtful")["unlocked"]
+    start = date(2026, 1, 1)
+    assert not unlocked(make_wish(start))
+    assert not unlocked(make_wish(start, date(2026, 1, 30), "skipped"))   # 29 Tage
+    assert unlocked(make_wish(start, date(2026, 1, 31), "skipped"))       # 30 Tage
+    assert unlocked(make_wish(start, date(2026, 1, 31), "bought"))        # auch wer kauft
+
+
+def test_wishes_summary():
+    start = date(2026, 1, 1)
+    wishes = [make_wish(start), make_wish(start, start, "skipped", 50.0), make_wish(start, start, "bought", 20.0)]
+    summary = logic.wishes_summary(wishes)
+    assert (summary["open_total"], summary["skipped_total"], summary["bought_total"]) == (100, 50, 20)
+
+
+def test_format_duration():
+    assert logic.format_duration(1) == "1 Tag"
+    assert logic.format_duration(42) == "42 Tage"
+    assert logic.format_duration(90) == "rund 3 Monate"
+    assert logic.format_duration(800) == "rund 2,2 Jahre"

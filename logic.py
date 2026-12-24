@@ -93,9 +93,9 @@ MONTH_NAMES = [
 ]
 
 
-def format_eur(value):
-    """Formatiert eine Zahl deutsch: 1234.5 -> '1.234,50 €'."""
-    text = f"{value:,.2f}"  # englisches Format: 1,234.50
+def format_eur(value, decimals=2):
+    """Formatiert eine Zahl deutsch: 1234.5 -> '1.234,50 €', mit decimals=0 -> '1.234 €'."""
+    text = f"{value:,.{decimals}f}"  # englisches Format: 1,234.50
     # Komma und Punkt tauschen, über einen Platzhalter X
     text = text.replace(",", "X").replace(".", ",").replace("X", ".")
     return f"{text} €"
@@ -430,11 +430,173 @@ def get_level(value):
     }
 
 
+# ---------------------------------------------------------------------------
+# Zeitreise: Wie könnte dein Spargeld in einigen Jahren aussehen?
+# ---------------------------------------------------------------------------
+
+# Startwerte für die Annahmen. Der Nutzer kann sie ändern. Das sind Rechenbeispiele, keine Prognosen.
+DEFAULT_ASSUMPTIONS = {"annual_return": 5.0, "inflation": 2.0, "into_depot": True, "birth_year": None}
+MAX_YEARS = 40
+
+
+def monthly_factor(annual_percent):
+    """Womit man jeden Monat malnimmt, damit nach 12 Monaten genau annual_percent dazukommen.
+
+    Bei 5 % ist das nicht 1 + 0,05 / 12, sondern die 12. Wurzel aus 1,05. Sonst käme durch den
+    Zinseszins im Jahr etwas mehr als 5 % heraus.
+    """
+    return (1 + annual_percent / 100) ** (1 / 12)
+
+
+def simulate_future(assets, debts, monthly_rate, annual_return, months, into_depot=True):
+    """Spielt die nächsten `months` Monate durch und gibt für jeden Monat den Stand zurück.
+
+    Regeln, bewusst einfach und vorsichtig:
+    - Nur das Depot wächst mit der angenommenen Rendite. Bankkonto und Krypto bleiben gleich
+      (für Krypto kann niemand seriös eine Rendite annehmen).
+    - Die Sparrate kommt am Monatsende dazu, je nach into_depot ins Depot oder aufs Konto.
+    - Die Schulden bleiben, wie sie sind, und werden wie überall vom Spargeld abgezogen.
+
+    Jeder Eintrag: month, depot, bank, total (Spargeld), paid_in (Startwert plus eigene Raten)
+    und gains (was die Rendite dazugetan hat). Eintrag 0 ist heute.
+    """
+    by_category = totals_by_category(assets)
+    depot, bank = by_category.get("Depot", 0.0), by_category.get("Bankkonto", 0.0)
+    fixed = by_category.get("Krypto", 0.0) - total_debts(debts)  # ändert sich nicht
+    start = depot + bank + fixed
+    factor = monthly_factor(annual_return)
+
+    points = []
+    for month in range(months + 1):
+        if month > 0:
+            depot *= factor
+            if into_depot:
+                depot += monthly_rate
+            else:
+                bank += monthly_rate
+        total = depot + bank + fixed
+        paid_in = start + monthly_rate * month
+        points.append({"month": month, "depot": depot, "bank": bank, "total": total,
+                       "paid_in": paid_in, "gains": total - paid_in})
+    return points
+
+
+def first_month_reaching(points, amount):
+    """Der erste Monat, in dem das Spargeld `amount` erreicht, oder None, wenn es nicht so weit kommt."""
+    return next((p["month"] for p in points if p["total"] >= amount), None)
+
+
+def future_levels(points):
+    """Welche neuen Level in der Zeitreise kommen: Liste von (Levelnummer, Monat)."""
+    now = get_level(points[0]["total"])["number"]
+    arrivals = []
+    for number, (threshold, _, _) in enumerate(LEVELS, start=1):
+        month = first_month_reaching(points, threshold)
+        if number > now and month is not None:
+            arrivals.append((number, month))
+    return arrivals
+
+
+def future_assets(assets, point):
+    """Die Vermögenswerte, wie sie das Zimmer in der Zukunft zeigt: Depot und Bankkonto mit den
+    Werten aus der Zeitreise, alles andere unverändert."""
+    kept = [a for a in assets if a["category"] not in ("Depot", "Bankkonto")]
+    grown = [{"name": c, "category": c, "value": v}
+             for c, v in (("Depot", point["depot"]), ("Bankkonto", point["bank"])) if v > 0]
+    return kept + grown
+
+
+def purchasing_power(amount, inflation, months):
+    """Was ein Betrag in `months` Monaten nach heutigen Preisen wert ist (Inflation herausgerechnet)."""
+    return amount / monthly_factor(inflation) ** months
+
+
+def cost_of_waiting(assets, debts, monthly_rate, annual_return, months, wait_months):
+    """Wie viel am Ende fehlt, wenn man mit der Sparrate erst in wait_months Monaten anfängt.
+
+    Ergebnis: {"less": so viel weniger am Ende, "own": davon nicht eingezahlte Raten,
+    "growth": davon entgangene Rendite}. Die Rate geht dabei ins Depot.
+    """
+    wait_months = min(wait_months, months)
+    now = simulate_future(assets, debts, monthly_rate, annual_return, months)[-1]["total"]
+    idle = simulate_future(assets, debts, 0, annual_return, months)[-1]["total"]
+    # Nur die Raten für sich betrachtet: später angefangen heißt, sie laufen wait_months kürzer.
+    later = simulate_future([], [], monthly_rate, annual_return, months - wait_months)[-1]["total"]
+    less = now - idle - later
+    own = monthly_rate * wait_months
+    return {"less": less, "own": own, "growth": less - own}
+
+
+# ---------------------------------------------------------------------------
+# Wünsche: erst nachdenken, dann kaufen
+# ---------------------------------------------------------------------------
+
+WISH_WAIT_DAYS = 30        # so lange überlegt man, bevor man entscheidet
+WISH_FUTURE_YEARS = 10     # Zeitraum für "was wäre aus dem Geld geworden?"
+
+
+def purchase_check(price, saved, goal, annual_return, hourly_wage=0):
+    """Was ein Kauf wirklich kostet, nicht nur in Euro.
+
+    - saving_days:  so viele Tage sparst du für diesen Betrag (None ohne Sparrate)
+    - delays_goal:  ob der Kauf dein Sparziel nach hinten schiebt. Die Verschiebung ist genau
+                    saving_days lang, weil du den Betrag noch einmal ansparen musst.
+    - goal_share:   Anteil des Preises am Sparziel (None ohne Ziel)
+    - work_hours:   Arbeitsstunden für den Preis (None ohne Stundenlohn)
+    - future_value: was der Betrag bei der angenommenen Rendite in 10 Jahren wert wäre
+    - level_before, level_after: Level mit und ohne den Kauf
+    """
+    rate = goal["monthly_rate"] if goal else 0
+    return {
+        "saving_days": math.ceil(price / rate * 365 / 12) if rate > 0 else None,
+        "delays_goal": bool(goal) and saved - price < goal["target"],
+        "goal_share": price / goal["target"] if goal else None,
+        "work_hours": price / hourly_wage if hourly_wage > 0 else None,
+        "future_value": price * (1 + annual_return / 100) ** WISH_FUTURE_YEARS,
+        "level_before": get_level(saved)["number"],
+        "level_after": get_level(saved - price)["number"],
+    }
+
+
+def wish_wait(wish, today):
+    """Stand der Bedenkzeit: {"days_left": Tage bis zur Entscheidung, "progress": 0 bis 1}."""
+    waited = max((today - wish["added"]).days, 0)
+    return {"days_left": max(WISH_WAIT_DAYS - waited, 0), "progress": min(waited / WISH_WAIT_DAYS, 1.0)}
+
+
+def thought_through(wish):
+    """True, wenn über einen Wunsch erst nach der vollen Bedenkzeit entschieden wurde."""
+    return wish["decided"] is not None and (wish["decided"] - wish["added"]).days >= WISH_WAIT_DAYS
+
+
+def wishes_summary(wishes):
+    """Zahlen zur Wunschliste: offene Wünsche und was durch Verzicht nicht ausgegeben wurde."""
+    def pick(status):
+        return [w for w in wishes if w["status"] == status]
+    return {
+        "open": len(pick("open")),
+        "open_total": sum(w["price"] for w in pick("open")),
+        "skipped": len(pick("skipped")),
+        "skipped_total": sum(w["price"] for w in pick("skipped")),
+        "bought": len(pick("bought")),
+        "bought_total": sum(w["price"] for w in pick("bought")),
+    }
+
+
+def format_duration(days):
+    """Tage gut lesbar: 26 -> '26 Tage', 90 -> 'rund 3 Monate', 800 -> 'rund 2,2 Jahre'."""
+    if days < 60:
+        return "1 Tag" if days == 1 else f"{days} Tage"
+    if days < 730:
+        return f"rund {round(days / (365 / 12))} Monate"
+    return f"rund {days / 365:.1f} Jahre".replace(".", ",")
+
+
 # Ab diesem Betrag auf dem Bankkonto gibt es das Abzeichen "Notgroschen".
 EMERGENCY_FUND = 1_000
 
 
-def get_badges(assets, debts, goal, streak_months=0, savings=()):
+def get_badges(assets, debts, goal, streak_months=0, savings=(), wishes=()):
     """Abzeichen, die man freischalten kann. Belohnt wird Sparen, nie das Kaufen von Dingen.
 
     Jedes Abzeichen ist ein dict mit:
@@ -465,6 +627,10 @@ def get_badges(assets, debts, goal, streak_months=0, savings=()):
               "Erreiche dein Sparziel.", goal is not None and progress >= 1.0),
         badge("streak", "🔥", "Dranbleiber", "3 Monate in Folge gespart",
               "Spare 3 Monate hintereinander etwas (Tab „Sparen“).", streak_months >= 3),
+        # Zählt für beide Entscheidungen: Belohnt wird das Nachdenken, nicht der Verzicht.
+        badge("thoughtful", "🧘", "Gut überlegt", "Einen Wunsch 30 Tage überdacht",
+              "Setz einen Wunsch auf die Liste und entscheide erst nach 30 Tagen.",
+              any(thought_through(w) for w in wishes)),
     ]
 
 

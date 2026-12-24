@@ -159,3 +159,52 @@ def test_old_database_gets_deadline_column(tmp_path):
     db.init_db(path)  # wird beim App-Start aufgerufen
     assert db.get_goal(path) == {"name": "Auto", "target": 5000.0, "monthly_rate": 100.0, "deadline": None}
     db.init_db(path)  # ein zweites Mal schadet nicht
+
+
+# --- Wunschliste ---------------------------------------------------------------
+
+def test_wishes_roundtrip(db_path):
+    db.add_wish("Uhr", 99.5, date(2026, 2, 1), db_path)
+    db.add_wish("Konsole", 500, date(2026, 1, 1), db_path)
+    wishes = db.get_wishes(db_path)
+    assert [w["name"] for w in wishes] == ["Konsole", "Uhr"]          # älteste zuerst
+    assert wishes[0]["added"] == date(2026, 1, 1)
+    assert (wishes[0]["status"], wishes[0]["decided"]) == ("open", None)
+    db.delete_wish(wishes[0]["id"], db_path)
+    assert [w["name"] for w in db.get_wishes(db_path)] == ["Uhr"]
+
+
+@pytest.mark.parametrize("status, balance, amount, note", [
+    ("skipped", 1100, 100, "Verzichtet: Uhr"),
+    ("bought", 900, -100, "Gekauft: Uhr"),
+])
+def test_decide_wish_books_the_amount_once(db_path, status, balance, amount, note):
+    db.add_asset("Giro", "Bankkonto", 1000, db_path)
+    account = db.get_assets(db_path)[0]["id"]
+    db.add_wish("Uhr", 100, date(2026, 1, 1), db_path)
+    wish_id = db.get_wishes(db_path)[0]["id"]
+
+    assert db.decide_wish(wish_id, status, date(2026, 2, 1), True, account, db_path) is True
+    assert db.decide_wish(wish_id, status, date(2026, 2, 1), True, account, db_path) is False  # Doppelklick
+    assert db.get_assets(db_path)[0]["value"] == balance
+    assert [(s["amount"], s["note"]) for s in db.get_savings(db_path)] == [(amount, note)]
+    wish = db.get_wishes(db_path)[0]
+    assert (wish["status"], wish["decided"]) == (status, date(2026, 2, 1))
+
+
+def test_decide_wish_without_booking(db_path):
+    db.add_wish("Uhr", 100, date(2026, 1, 1), db_path)
+    db.decide_wish(db.get_wishes(db_path)[0]["id"], "skipped", date(2026, 2, 1), db_path=db_path)
+    assert db.get_savings(db_path) == []
+
+
+def test_old_database_gets_the_wishes_table(db_path):
+    """Wer die App schon benutzt, hat die Tabelle noch nicht. init_db legt sie an, der Rest bleibt."""
+    db.add_asset("Giro", "Bankkonto", 100, db_path)
+    conn = sqlite3.connect(db_path)
+    conn.execute("DROP TABLE wishes")
+    conn.commit()
+    conn.close()
+    db.init_db(db_path)
+    assert db.get_wishes(db_path) == []
+    assert [a["name"] for a in db.get_assets(db_path)] == ["Giro"]

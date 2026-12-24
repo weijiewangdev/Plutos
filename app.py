@@ -62,6 +62,10 @@ st.markdown(
 )
 
 
+# Plotlys Werkzeugleiste (Zoom, Foto ...) ausblenden: Sie verdeckt auf dem Handy die Legende.
+CHART_CONFIG = {"displayModeBar": False}
+
+
 def card(label, value, sub="", extra_html="", compact=False):
     """Kleine Kennzahl-Karte als HTML. extra_html wird unten in die Karte eingefügt (z. B. ein Balken)."""
     css_class = "card compact" if compact else "card"
@@ -425,6 +429,35 @@ def saving_dialog():
         st.rerun()
 
 
+@st.dialog("Deine Entscheidung")
+def decide_wish_dialog(wish):
+    """Kaufen oder verzichten. Auf Wunsch wird der Betrag gleich ins Sparbuch eingetragen."""
+    st.markdown(f"**{html.escape(wish['name'])}** für **{logic.format_eur(wish['price'])}**")
+    days_left = logic.wish_wait(wish, today)["days_left"]
+    if days_left:
+        st.caption(f"Deine Bedenkzeit läuft noch {days_left} Tage. Du kannst trotzdem schon entscheiden.")
+    choice = st.radio("Wie entscheidest du dich?", ["💪 Ich verzichte", "🛍️ Ich kaufe es"], horizontal=True)
+    skipped = choice.startswith("💪")
+    accounts = {a["id"]: a for a in assets if a["category"] in logic.SAVING_CATEGORIES}
+    # "nein": nichts eintragen, "buch": nur ins Sparbuch, sonst die id des Kontos
+    booking = st.selectbox(
+        "Betrag zur Seite gelegt?" if skipped else "Vom Ersparten bezahlt?", ["nein", "buch", *accounts],
+        format_func=lambda i: "Nein, nichts eintragen" if i == "nein" else "Ja, nur ins Sparbuch" if i == "buch"
+        else f"Ja, {'auf' if skipped else 'von'} {accounts[i]['name']}",
+    )
+    if not st.button("✅ So machen wir's", type="primary", width="stretch"):
+        return
+    account = accounts.get(booking)
+    if not skipped and account and wish["price"] > account["value"]:
+        st.error(f"Auf {account['name']} sind nur {logic.format_eur(account['value'])}.")
+        return
+    data.decide_wish(wish["id"], "skipped" if skipped else "bought", today, booking != "nein",
+                     account["id"] if account else None)
+    st.session_state["flash"] = (f"💪 {logic.format_eur(wish['price'])} nicht ausgegeben!" if skipped
+                                 else f"🛍️ Viel Freude mit: {wish['name']}")
+    st.rerun()
+
+
 @st.dialog("Wirklich löschen?")
 def confirm_delete_dialog(label, delete_function, entry_id):
     """Fragt einmal nach, bevor ein Eintrag endgültig gelöscht wird."""
@@ -443,6 +476,14 @@ def confirm_delete_dialog(label, delete_function, entry_id):
 # Im Demo-Modus arbeitet die App mit demo.db statt mit finanzen.data.
 # Die echten Daten werden dabei weder gelesen noch verändert.
 # ---------------------------------------------------------------------------
+def forget_inputs():
+    """Regler und Felder von Zeitreise und Kauf-Check zurücksetzen. Sonst würden ihre alten
+    Werte nach dem Wechsel zwischen Demo und echten Daten in der anderen Datenbank landen."""
+    for key in list(st.session_state):
+        if str(key).startswith(("future_", "wish_", "hourly_wage")):
+            del st.session_state[key]
+
+
 def switch_demo_mode():
     """Läuft beim Umlegen des Schalters, noch bevor das Skript neu startet."""
     if st.session_state["demo_mode"]:
@@ -450,6 +491,7 @@ def switch_demo_mode():
         st.session_state["flash"] = "🎬 Demo-Modus an: Beispieldaten geladen"
     else:
         st.session_state["flash"] = "Demo-Modus aus: wieder deine echten Daten"
+    forget_inputs()
     # Der Chat bezog sich auf die anderen Daten, also leeren. Ein offenes Onboarding endet.
     st.session_state["chat_api_history"] = []
     st.session_state["chat_display"] = []
@@ -472,6 +514,7 @@ with st.sidebar:
                    "Probier ruhig alles aus, auch Löschen.")
         if st.button("↺ Demo zurücksetzen", width="stretch"):
             demo.build_demo_database()
+            forget_inputs()
             st.session_state["flash"] = "Beispieldaten zurückgesetzt"
             st.rerun()
     else:
@@ -505,7 +548,11 @@ level = logic.get_level(saved)
 today = date.today()
 savings = data.get_savings()                     # Sparbuch: Ein- und Auszahlungen
 streak = logic.saving_streak(savings, today)     # Monate in Folge gespart
-badges = logic.get_badges(assets, debts, goal, streak["months"], savings)
+wishes = data.get_wishes()                       # Wunschliste mit Bedenkzeit
+badges = logic.get_badges(assets, debts, goal, streak["months"], savings, wishes)
+# Annahmen für die Zeitreise (Rendite, Inflation ...) und der Stundenlohn für den Kauf-Check
+assumptions = {**logic.DEFAULT_ASSUMPTIONS, **data.get_setting("assumptions", {})}
+hourly_wage = data.get_setting("hourly_wage", 0)
 
 # Verlauf: heutigen Stand festhalten (ein Wert pro Tag) und den letzten Stand davor holen.
 if assets or debts:
@@ -645,18 +692,22 @@ if celebration_lines:
 # Kopfzeile: Name der App, Level und Abzeichen
 # ---------------------------------------------------------------------------
 unlocked = len(unlocked_keys)
+ready_wishes = sum(w["status"] == "open" and logic.wish_wait(w, today)["days_left"] == 0 for w in wishes)
 st.markdown(
     f'<div class="topbar"><span class="brand">🚀 LevelUp Finanzen</span>'
     f'<span class="chips"><span class="chip">{level["emoji"]} Level {level["number"]} · {level["name"]}</span>'
     f'<span class="chip">🏅 {unlocked} / {len(badges)} Abzeichen</span>'
     + (f'<span class="chip">🔥 {streak["months"]} Mon. Serie</span>' if streak["months"] else "")
+    + (f'<span class="chip">🔔 {ready_wishes} {"Wunsch" if ready_wishes == 1 else "Wünsche"} zu entscheiden</span>'
+       if ready_wishes else "")
     + ('<span class="chip demo">🎬 Demo-Daten</span>' if demo_mode else "")
     + '</span></div>',
     unsafe_allow_html=True,
 )
 
-tab_home, tab_savings, tab_assets, tab_debts, tab_goal, tab_chat = st.tabs(
-    ["🏠 Übersicht", "🐷 Sparen", "💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "✨ Assistent"]
+tab_home, tab_savings, tab_assets, tab_debts, tab_goal, tab_wishes, tab_future, tab_chat = st.tabs(
+    ["🏠 Übersicht", "🐷 Sparen", "💰 Vermögen", "💳 Schulden", "🎯 Sparziel", "🛒 Wünsche", "🔮 Zukunft",
+     "✨ Assistent"]
 )
 
 # ---------------------------------------------------------------------------
@@ -808,7 +859,7 @@ with tab_home:
             yaxis=dict(gridcolor=palette["border"], ticksuffix=" €", tickformat=",.0f"),
             separators=",.",  # deutsches Zahlenformat
         )
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
 
     # --- XP-Leiste bis zum nächsten Level ---------------------------------------
     st.markdown("#### ⭐ Dein Level")
@@ -941,7 +992,7 @@ with tab_savings:
             separators=",.",  # deutsches Zahlenformat
         )
         st.subheader("Die letzten 6 Monate", anchor=False)
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
 
         st.subheader("Alle Einträge", anchor=False)
         for entry in savings:
@@ -1014,7 +1065,7 @@ with tab_assets:
                                   showarrow=False, font=dict(size=18))],
                 separators=",.",  # deutsches Zahlenformat im Tooltip
             )
-            st.plotly_chart(fig, width="stretch")
+            st.plotly_chart(fig, width="stretch", config=CHART_CONFIG)
 
         with tiles_col:
             # Kategorien-Summen als Kacheln, jede in ihrer Kategoriefarbe.
@@ -1215,16 +1266,279 @@ with tab_goal:
 
 
 # ---------------------------------------------------------------------------
+# Tab: Wünsche (Kauf-Check und Bedenkzeit)
+# ---------------------------------------------------------------------------
+def remember_wish(database, name, price):
+    """Setzt den geprüften Wunsch auf die Liste und leert die Eingabefelder.
+
+    Läuft als on_click, also vor dem Neustart des Skripts. Nur dann darf man die Werte von
+    Eingabefeldern über session_state ändern.
+    """
+    if not name.strip():
+        st.session_state["flash"] = "Gib deinem Wunsch noch einen Namen."
+        return
+    database.add_wish(name.strip(), price, date.today())
+    st.session_state["wish_name"], st.session_state["wish_price"] = "", None
+    st.session_state["flash"] = f"⏳ {name.strip()} ist auf der Liste. In {logic.WISH_WAIT_DAYS} Tagen entscheidest du."
+
+
+with tab_wishes:
+    section_header("🛒 Brauchst du das wirklich?")
+    st.caption("Prüf einen Kauf, bevor du ihn machst. Dann lass ihn 30 Tage liegen und entscheide in Ruhe.")
+
+    name_col, price_col = st.columns([3, 2])
+    wish_name = name_col.text_input("Was möchtest du kaufen?", key="wish_name", max_chars=60,
+                                    placeholder="z. B. Neue Kopfhörer")
+    wish_price = price_col.number_input("Preis (€)", key="wish_price", min_value=0.01, max_value=10_000_000.0,
+                                        value=None, step=10.0, format="%.2f", placeholder="z. B. 250")
+
+    if wish_price:
+        check = logic.purchase_check(wish_price, saved, goal, assumptions["annual_return"], hourly_wage)
+        time_card = stat_card_html(
+            "⏳", "Sparzeit",
+            logic.format_duration(check["saving_days"]) if check["saving_days"] else "–",
+            f"so lange sparst du dafür mit {logic.format_eur(goal['monthly_rate'], 0)} im Monat"
+            if check["saving_days"] else "Mit Sparziel und Sparrate siehst du hier, wie lange du dafür sparst.",
+            "warning")
+        hours = check["work_hours"]
+        work_card = stat_card_html(
+            "💼", "Arbeitszeit", (f"{hours:.0f} Std." if hours >= 10 else f"{hours:.1f} Std.".replace(".", ",", 1)) if hours else "–",
+            f"bei {logic.format_eur(hourly_wage)} netto pro Stunde" if hours
+            else "Trag unten deinen Stundenlohn ein.", "info")
+        later_card = stat_card_html(
+            "🌱", f"In {logic.WISH_FUTURE_YEARS} Jahren", logic.format_eur(check["future_value"], 0),
+            f"könnten daraus werden, bei angenommenen {assumptions['annual_return']:.1f} % Rendite im Jahr"
+            .replace(".", ","), "success")
+        st.markdown(f'<div class="stat-wrap"><div class="stat-grid three">{time_card}{work_card}{later_card}</div></div>',
+                    unsafe_allow_html=True)
+
+        effects = []
+        if check["delays_goal"] and check["saving_days"]:
+            effects.append(f"🎯 Dein Ziel „{html.escape(goal['name'])}“ rückt um "
+                           f"<b>{logic.format_duration(check['saving_days'])}</b> nach hinten.")
+        elif goal and not check["delays_goal"]:
+            effects.append("🎯 Dein Sparziel bleibt auch nach dem Kauf erreicht.")
+        if check["level_after"] < check["level_before"]:
+            effects.append(f"⭐ Du fällst von Level {check['level_before']} auf <b>Level {check['level_after']}</b>.")
+        if wish_price > max(saved, 0):
+            effects.append("⚠️ Das ist mehr, als du an Spargeld hast.")
+        if effects:
+            st.markdown(f'<div class="whatif" style="--tone: var(--color-warning)">{"<br>".join(effects)}</div>',
+                        unsafe_allow_html=True)
+        st.button(f"⏳ Erst {logic.WISH_WAIT_DAYS} Tage darüber nachdenken", type="primary", width="stretch",
+                  key="remember_wish", on_click=remember_wish, args=(data, wish_name, wish_price))
+
+    with st.expander("💼 Stundenlohn für die Arbeitszeit"):
+        new_wage = st.number_input("Was verdienst du netto pro Stunde? (€)", min_value=0.0, max_value=1000.0,
+                                   value=float(hourly_wage), step=1.0, format="%.2f", key="hourly_wage_input",
+                                   help="Bleibt wie alles andere auf deinem Rechner. 0 blendet die Arbeitszeit aus.")
+        if new_wage != hourly_wage:
+            data.set_setting("hourly_wage", new_wage)
+            st.rerun()
+
+    open_wishes = [w for w in wishes if w["status"] == "open"]
+    decided_wishes = [w for w in wishes if w["status"] != "open"]
+    wish_stats = logic.wishes_summary(wishes)
+
+    if not wishes and not wish_price:
+        empty_state("🧘", "Noch keine Wünsche",
+                    "Viele Käufe fühlen sich nach ein paar Wochen nicht mehr wichtig an. "
+                    "Gib oben etwas ein, das du gerade haben möchtest.")
+
+    if open_wishes:
+        st.subheader("Bedenkzeit läuft", anchor=False)
+        for wish in open_wishes:
+            wait = logic.wish_wait(wish, today)
+            ready = wait["days_left"] == 0
+            note = ("Bedenkzeit vorbei: Willst du es immer noch?" if ready
+                    else "noch 1 Tag" if wait["days_left"] == 1 else f"noch {wait['days_left']} Tage")
+            # Der key ergibt die CSS-Klasse st-key-wish_row_...: Am Handy rutschen die Knöpfe unter die Karte.
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False,
+                              key=f"wish_row_{wish['id']}"):
+                st.markdown(
+                    f'<div class="wish-card{" ready" if ready else ""}"><div class="wish-head">'
+                    f'<span class="wish-name">{html.escape(wish["name"])}</span>'
+                    f'<span class="wish-price">{logic.format_eur(wish["price"])}</span></div>'
+                    f'{bar_html(wait["progress"])}<div class="wish-note">{"🔔" if ready else "⏳"} {note}</div></div>',
+                    unsafe_allow_html=True, width="stretch",
+                )
+                if st.button("Entscheiden", key=f"decide_{wish['id']}", type="primary" if ready else "secondary"):
+                    decide_wish_dialog(wish)
+                if st.button("🗑️", key=f"del_wish_{wish['id']}", help="Löschen"):
+                    confirm_delete_dialog(wish["name"], data.delete_wish, wish["id"])
+
+    if decided_wishes:
+        st.subheader("So hast du entschieden", anchor=False)
+        skipped_card = stat_card_html(
+            "💪", "Nicht ausgegeben", logic.format_eur(wish_stats["skipped_total"], 0),
+            "1 Wunsch losgelassen" if wish_stats["skipped"] == 1 else f"{wish_stats['skipped']} Wünsche losgelassen",
+            "success")
+        bought_card = stat_card_html(
+            "🛍️", "Gekauft", logic.format_eur(wish_stats["bought_total"], 0),
+            "1 Wunsch erfüllt" if wish_stats["bought"] == 1 else f"{wish_stats['bought']} Wünsche erfüllt", "primary")
+        st.markdown(f'<div class="stat-wrap"><div class="stat-grid two">{skipped_card}{bought_card}</div></div>',
+                    unsafe_allow_html=True)
+        for wish in sorted(decided_wishes, key=lambda w: w["decided"], reverse=True):
+            skipped = wish["status"] == "skipped"
+            days = (wish["decided"] - wish["added"]).days
+            # "n" für den Dativ: 32 Tage -> nach 32 Tagen
+            thought = ("sofort entschieden" if days == 0
+                       else f"nach {logic.format_duration(days)}{'n' if days > 1 else ''} entschieden")
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", wrap=False):
+                st.markdown(
+                    entry_card_html("💪" if skipped else "🛍️", palette["success"] if skipped else palette["primary"],
+                                    wish["name"], "Verzichtet" if skipped else "Gekauft",
+                                    logic.format_eur(wish["price"]), thought),
+                    unsafe_allow_html=True, width="stretch",
+                )
+                if st.button("🗑️", key=f"del_wish_{wish['id']}", help="Löschen"):
+                    confirm_delete_dialog(wish["name"], data.delete_wish, wish["id"])
+
+
+# ---------------------------------------------------------------------------
+# Tab: Zukunft (Zeitreise)
+# ---------------------------------------------------------------------------
+def future_chart(points, travel_months):
+    """Gestapelte Flächen: unten Startwert und eigene Raten, oben drauf die Rendite."""
+    # Das Diagramm zeigt 10, 20, 30 oder 40 Jahre, damit kurze Reisen nicht am Rand kleben.
+    horizon = next(y for y in (10, 20, 30, 40) if y * 12 >= travel_months)
+    yearly = points[:horizon * 12 + 1:12]
+    years = [today.year + p["month"] // 12 for p in yearly]
+    traveled = points[travel_months]
+    fig = go.Figure([
+        go.Scatter(x=years, y=[p["paid_in"] for p in yearly], name="Ohne Rendite", mode="lines",
+                   line=dict(color=palette["primary"], width=2), fill="tozeroy",
+                   hovertemplate="%{x}: %{y:,.0f} € ohne Rendite<extra></extra>"),
+        go.Scatter(x=years, y=[p["total"] for p in yearly], name="Mit Rendite", mode="lines",
+                   line=dict(color=palette["success"], width=3), fill="tonexty",
+                   hovertemplate="%{x}: %{y:,.0f} € mit Rendite<extra></extra>"),
+        go.Scatter(x=[today.year + travel_months // 12], y=[traveled["total"]], mode="markers",
+                   marker=dict(size=14, color=palette["accent"], line=dict(color=palette["bg"], width=2)),
+                   name="Du bist hier", hovertemplate="Du bist hier: %{y:,.0f} €<extra></extra>"),
+    ])
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=palette["text"], family=theme.FONT_FAMILY),
+        margin=dict(t=10, b=10, l=10, r=10), height=300,
+        legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, entrywidth=105, traceorder="normal"),
+        xaxis=dict(gridcolor=palette["border"], tickformat="d", nticks=6),
+        yaxis=dict(gridcolor=palette["border"], ticksuffix=" €", tickformat=",.0f"),
+        separators=",.",
+    )
+    st.plotly_chart(fig, width="stretch", key="future_chart", config=CHART_CONFIG)
+
+
+@st.fragment
+def future_view():
+    """Die Zeitreise. Als Fragment startet beim Schieben der Regler nur dieser Teil neu,
+    nicht die ganze App. Dadurch reagiert sie viel schneller."""
+    settings = {**logic.DEFAULT_ASSUMPTIONS, **data.get_setting("assumptions", {})}
+    default_rate = float(goal["monthly_rate"]) if goal else 100.0
+
+    year_col, rate_col = st.columns(2)
+    travel_years = year_col.slider("🚀 Wie weit reist du?", 0, logic.MAX_YEARS, 10, format="%d Jahre",
+                                   key="future_years")
+    rate = rate_col.slider("💰 Sparrate pro Monat", 0.0, float(math.ceil(max(default_rate * 2, 500) / 50) * 50),
+                           default_rate, step=10.0, format="%.0f €", key=f"future_rate_{default_rate}")
+    with st.expander("⚙️ Annahmen ändern"):
+        left, right = st.columns(2)
+        annual_return = left.slider("Rendite im Depot pro Jahr", 0.0, 10.0, float(settings["annual_return"]), 0.5,
+                                    format="%.1f %%", key="future_return",
+                                    help="Eine Annahme, kein Versprechen. In manchen Jahren fallen die Kurse stark.")
+        inflation = right.slider("Inflation pro Jahr", 0.0, 10.0, float(settings["inflation"]), 0.5,
+                                 format="%.1f %%", key="future_inflation",
+                                 help="So viel teurer wird das Leben jedes Jahr.")
+        birth_year = left.number_input("Dein Geburtsjahr (optional)", 1920, today.year, settings["birth_year"],
+                                       key="future_birth_year", placeholder="z. B. 2002",
+                                       help="Dann siehst du, wie alt du bist, und deine Figur altert mit.")
+        into_depot = right.toggle("Sparrate geht ins Depot", settings["into_depot"], key="future_into_depot",
+                                  help="Aus: Das Geld bleibt auf dem Bankkonto und wächst nicht.")
+    chosen = {"annual_return": annual_return, "inflation": inflation, "into_depot": into_depot,
+              "birth_year": birth_year}
+    if chosen != settings:
+        data.set_setting("assumptions", chosen)  # der Assistent rechnet dann mit denselben Annahmen
+
+    # Einmal alle 40 Jahre durchrechnen, danach nur noch ablesen
+    points = logic.simulate_future(assets, debts, rate, annual_return, logic.MAX_YEARS * 12, into_depot)
+    travel_months = travel_years * 12
+    point = points[travel_months]
+    future_level = logic.get_level(point["total"])
+    year = today.year + travel_years
+    age = year - birth_year if birth_year else None
+
+    def when(month):
+        """Monat als Text, mit Alter, falls bekannt: 'März 2031 · mit 29'."""
+        text = logic.target_month(month, today)
+        return f"{text} · mit {logic.month_start(today, month).year - birth_year}" if birth_year else text
+
+    title = "Heute" if travel_years == 0 else when(travel_months)
+    power = logic.purchasing_power(point["total"], inflation, travel_months)
+    st.markdown(
+        f'<div class="hero"><div><div class="hero-label">{title}</div>'
+        f'<div class="hero-value">{logic.format_eur(point["total"], 0)}</div>'
+        f'<div class="hero-sub">Spargeld · nach heutigen Preisen rund {logic.format_eur(round(power, -2), 0)}</div></div>'
+        f'<div class="hero-saved">🌱 Davon Rendite<b>{logic.format_eur(point["gains"], 0)}</b>'
+        f'Startwert und Raten: {logic.format_eur(point["paid_in"], 0)}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    bubble = "Los geht's!" if travel_years == 0 else f"Grüße aus {year}!"
+    home_scene.home_scene(logic.future_assets(assets, point), theme_mode, future_level["number"],
+                          key="future_scene", bubble=bubble, year=year, age=age, decimals=0, clickable=False)
+    st.caption(f"So sieht dein Zimmer dann aus: {future_level['emoji']} **Level {future_level['number']} · "
+               f"{future_level['name']}**. Dinge wie Sneaker und Auto bleiben in der Rechnung unverändert.")
+
+    # Stationen: neue Level und das Sparziel, nach Zeit sortiert
+    stations = [(month, logic.LEVELS[number - 1][2], f"Level {number}", logic.LEVELS[number - 1][1])
+                for number, month in logic.future_levels(points)]
+    if goal and saved < goal["target"]:
+        goal_month = logic.first_month_reaching(points, goal["target"])
+        if goal_month is not None:
+            stations.append((goal_month, "🎯", "Sparziel", html.escape(goal["name"])))
+    if stations:
+        st.markdown("#### 🗺️ Deine Stationen")
+        tiles = [f'<div class="station{" reached" if month <= travel_months else ""}">'
+                 f'<span class="station-icon">{emoji}</span><div><div class="station-title">{label}</div>'
+                 f'<div class="station-name">{name}</div><div class="station-when">{when(month)}</div></div></div>'
+                 for month, emoji, label, name in sorted(stations)]
+        st.markdown(f'<div class="stations">{"".join(tiles)}</div>', unsafe_allow_html=True)
+
+    st.markdown("#### 📈 Dein Weg dorthin")
+    future_chart(points, travel_months)
+
+    # Was kostet es, das Sparen aufzuschieben?
+    if travel_years >= 10 and rate > 0 and into_depot and annual_return > 0:
+        waiting = logic.cost_of_waiting(assets, debts, rate, annual_return, travel_months, 60)
+        st.markdown(
+            f'<div class="whatif" style="--tone: var(--color-accent)">⏰ <b>Was Warten kostet:</b> Fängst du erst in '
+            f'5 Jahren mit der Sparrate an, fehlen dir {year} rund <b>{logic.format_eur(round(waiting["less"], -2), 0)}</b>. '
+            f'{logic.format_eur(waiting["own"], 0)} davon sind nicht gesparte Raten, der Rest ist entgangene Rendite.</div>',
+            unsafe_allow_html=True)
+    st.caption("Das ist ein Rechenbeispiel, keine Prognose und keine Anlageberatung. Echte Kurse schwanken und "
+               "können fallen, Steuern und Gebühren fehlen. Schulden bleiben hier unverändert. Der Tab "
+               "Sparziel rechnet ohne Rendite, deshalb kann das Datum dort später liegen.")
+
+
+with tab_future:
+    section_header("🔮 Deine Zeitreise")
+    st.caption("Was wird aus dir und deinem Zimmer, wenn du dranbleibst? Schieb den Regler in die Zukunft.")
+    future_view()
+
+# ---------------------------------------------------------------------------
 # Tab 4: KI-Assistent
 # ---------------------------------------------------------------------------
 TOOL_LABELS = {
     "berechne_monate_bis_betrag": "Monate bis zum Betrag",
     "berechne_noetige_sparrate": "Nötige Sparrate",
+    "berechne_zukunft": "Blick in die Zukunft",
+    "pruefe_kauf": "Kauf-Check",
 }
 EXAMPLE_QUESTIONS = [
     "Wie lange brauche ich noch bis 50.000 €?",
     "Wie ist mein Vermögen verteilt?",
     "Wie viel muss ich sparen, um mein Ziel in 12 Monaten zu schaffen?",
+    "Kann ich mir Kopfhörer für 300 € leisten?",
+    "Was wird aus meinem Geld in 20 Jahren?",
 ]
 
 # session_state überlebt die Neustarts des Skripts, aber nicht das Neuladen der Seite.
@@ -1333,7 +1647,7 @@ with tab_chat:
                     st.markdown(TYPING_HTML, unsafe_allow_html=True)
             try:
                 answer = assistant.ask(question, st.session_state["chat_api_history"],
-                                       assets, debts, goal)
+                                       assets, debts, goal, wishes=wishes, assumptions=assumptions)
             except Exception as error:  # alle Fehler landen als verständliche Meldung im Chat
                 answer = None
                 waiting.error(assistant.friendly_error(error))

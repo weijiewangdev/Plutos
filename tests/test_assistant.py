@@ -9,6 +9,7 @@ import anthropic
 import pytest
 
 import assistant
+import logic
 
 ASSETS = [
     {"id": 1, "name": "ETF-Sparplan", "category": "Depot", "value": 3200.0},
@@ -150,3 +151,45 @@ def test_context_contains_deadline_plan():
     assert deadline["noetige_sparrate_eur"] == 1320.0
     assert deadline["im_plan"] is False
     assert assistant.build_context(ASSETS, DEBTS, GOAL, today=TODAY)["sparziel"]["zieldatum"] is None
+
+
+def test_tool_future_matches_logic():
+    result, is_error = assistant.run_tool(
+        "berechne_zukunft",
+        {"jahre": 10, "monatliche_sparrate_eur": 100, "rendite_prozent": 5, "inflation_prozent": 2},
+        0, today=date(2026, 1, 1), assets=ASSETS, debts=DEBTS)
+    end = logic.simulate_future(ASSETS, DEBTS, 100, 5, 120)[-1]
+    assert not is_error
+    assert result["spargeld_dann_eur"] == round(end["total"], 2)
+    assert result["davon_rendite_eur"] == round(end["gains"], 2)
+    assert result["entspricht_heutiger_kaufkraft_eur"] < result["spargeld_dann_eur"]
+    assert "keine Prognose" in result["hinweis"]
+
+
+def test_tool_purchase_check():
+    result, is_error = assistant.run_tool("pruefe_kauf", {"preis_eur": 300}, 1000, goal=GOAL)
+    assert not is_error
+    assert result["spargeld_nachher_eur"] == 700
+    assert result["sparziel_verschiebt_sich_um_diese_tage"] == result["so_viele_tage_sparst_du_dafuer"]
+
+
+@pytest.mark.parametrize("name, tool_input", [
+    ("berechne_zukunft", {}),
+    ("berechne_zukunft", {"jahre": 41, "monatliche_sparrate_eur": 1, "rendite_prozent": 5, "inflation_prozent": 2}),
+    ("berechne_zukunft", {"jahre": 5, "monatliche_sparrate_eur": 1, "rendite_prozent": 50, "inflation_prozent": 2}),
+    ("pruefe_kauf", {"preis_eur": 0}),
+    ("pruefe_kauf", {"preis_eur": True}),
+])
+def test_new_tools_reject_invalid_input(name, tool_input):
+    result, is_error = assistant.run_tool(name, tool_input, 1000)
+    assert is_error and "fehler" in result
+
+
+def test_context_contains_only_open_wishes():
+    wishes = [
+        {"name": "Uhr", "price": 99.0, "added": date(2026, 1, 1), "status": "open", "decided": None},
+        {"name": "Alt", "price": 10.0, "added": date(2026, 1, 1), "status": "bought", "decided": date(2026, 1, 2)},
+    ]
+    context = assistant.build_context(ASSETS, DEBTS, GOAL, date(2026, 1, 11), wishes)
+    assert context["wuensche"] == [{"name": "Uhr", "preis_eur": 99.0, "bedenkzeit_noch_tage": 20}]
+    assert context["annahmen"]["rendite_depot_prozent"] == logic.DEFAULT_ASSUMPTIONS["annual_return"]

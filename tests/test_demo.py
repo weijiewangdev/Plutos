@@ -70,3 +70,14 @@ def test_demo_history_ends_yesterday_and_rises(tmp_path):
     net_worth = logic.net_worth(db.get_assets(path), db.get_debts(path))
     assert history[-1]["value"] == net_worth - demo.DEMO_CHANGE_SINCE_YESTERDAY
     assert history[0]["value"] < history[-1]["value"] - 4000   # klarer Aufwärtstrend
+
+
+def test_demo_shows_wishes_in_every_state(tmp_path):
+    path = tmp_path / "demo.db"
+    today = date(2026, 11, 5)
+    demo.build_demo_database(path, today=today)
+    wishes = db.get_wishes(path)
+    assert {w["status"] for w in wishes} == {"open", "bought", "skipped"}
+    days_left = [logic.wish_wait(w, today)["days_left"] for w in wishes if w["status"] == "open"]
+    assert 0 in days_left and max(days_left) > 0               # einer ist reif, einer wartet noch
+    assert any(logic.thought_through(w) for w in wishes)       # Abzeichen „Gut überlegt“

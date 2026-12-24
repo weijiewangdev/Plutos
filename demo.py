@@ -45,6 +45,15 @@ DEMO_SAVINGS = [
     (1, 1, 400, "Gehalt"), (1, 12, 150, "Nebenjob"),
     (0, 1, 250, "Gehalt (erster Teil)"),
 ]
+# Wunschliste: (Name, Preis, vor wie vielen Tagen eingetragen, Ausgang, vor wie vielen Tagen entschieden)
+DEMO_WISHES = [
+    ("Smartwatch", 249, 75, "skipped", 41),
+    ("Festival-Ticket", 119, 60, "bought", 28),
+    ("Neue Sneaker", 210, 33, None, None),        # Bedenkzeit vorbei: jetzt entscheiden
+    ("Spielekonsole", 549, 12, None, None),       # noch 18 Tage
+]
+DEMO_AGE = 24           # damit die Zeitreise auch ein Alter zeigt
+DEMO_HOURLY_WAGE = 15   # Nettolohn pro Stunde für den Kauf-Check
 # So viel weniger war es gestern, damit das Dashboard eine Veränderung zeigt
 DEMO_CHANGE_SINCE_YESTERDAY = 250
 
@@ -71,10 +80,10 @@ def demo_history(today, net_worth, days=180):
     return points
 
 
-def build_demo_database(path=DEMO_DB_PATH, today=None):
+def build_demo_database(path=None, today=None):
     """Legt die Demo-Datenbank neu an. Eine alte Demo (mit Änderungen beim Vorführen) wird ersetzt."""
     today = today or date.today()
-    path = Path(path)
+    path = Path(path or DEMO_DB_PATH)  # erst hier nachschlagen, damit Tests den Pfad umlenken können
     path.unlink(missing_ok=True)  # immer frisch starten
     db.init_db(path)
 
@@ -87,6 +96,14 @@ def build_demo_database(path=DEMO_DB_PATH, today=None):
     for months_back, day, amount, note in DEMO_SAVINGS:
         db.add_saving(logic.month_start(today, -months_back).replace(day=day), amount, note, db_path=path)
 
+    for name, price, added_ago, status, decided_ago in DEMO_WISHES:
+        db.add_wish(name, price, today - timedelta(days=added_ago), path)
+        if status:
+            wish_id = max(w["id"] for w in db.get_wishes(path))  # der eben angelegte Wunsch
+            db.decide_wish(wish_id, status, today - timedelta(days=decided_ago), db_path=path)
+    db.set_setting("assumptions", {**logic.DEFAULT_ASSUMPTIONS, "birth_year": today.year - DEMO_AGE}, path)
+    db.set_setting("hourly_wage", DEMO_HOURLY_WAGE, path)
+
     assets, debts, goal = db.get_assets(path), db.get_debts(path), db.get_goal(path)
     savings = db.get_savings(path)
     streak = logic.saving_streak(savings, today)
@@ -97,7 +114,7 @@ def build_demo_database(path=DEMO_DB_PATH, today=None):
     # Kein Onboarding, und die schon erreichten Erfolge gelten als gefeiert, damit beim
     # Einschalten nicht alles auf einmal feiert. Was man beim Vorführen neu erreicht, wird gefeiert.
     db.set_setting("onboarding_done", True, path)
-    unlocked = [b["key"] for b in logic.get_badges(assets, debts, goal, streak["months"], savings)
+    unlocked = [b["key"] for b in logic.get_badges(assets, debts, goal, streak["months"], savings, db.get_wishes(path))
                 if b["unlocked"]]
     db.set_setting("achievements_seen",
                    {"level": logic.get_level(logic.savings_total(assets, debts))["number"], "badges": unlocked}, path)

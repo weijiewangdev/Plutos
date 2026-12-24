@@ -115,6 +115,20 @@ def init_db(db_path=None):
             )
             """
         )
+        # Wunschliste: Dinge, über die man erst nachdenkt. status sagt, wie es ausging.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS wishes (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                name    TEXT NOT NULL,
+                price   REAL NOT NULL CHECK (price > 0),
+                added   TEXT NOT NULL,                -- Beginn der Bedenkzeit, 'JJJJ-MM-TT'
+                status  TEXT NOT NULL DEFAULT 'open'
+                        CHECK (status IN ('open', 'bought', 'skipped')),
+                decided TEXT                          -- Tag der Entscheidung, NULL solange offen
+            )
+            """
+        )
         # Es gibt genau ein Sparziel. CHECK (id = 1) verhindert eine zweite Zeile.
         conn.execute(
             """
@@ -296,13 +310,19 @@ def add_saving(day, amount, note="", asset_id=None, db_path=None):
     So kann es nie einen Sparbuch-Eintrag ohne passende Kontobewegung geben.
     """
     with _connect(db_path) as conn:
-        conn.execute(
-            "INSERT INTO savings (day, amount, note, asset_id) VALUES (?, ?, ?, ?)",
-            (day.isoformat(), amount, note, asset_id),
-        )
-        if asset_id is not None:
-            # MAX(0, ...): Ein Vermögenswert kann nicht unter 0 fallen (siehe CHECK in assets).
-            conn.execute("UPDATE assets SET value = MAX(0, value + ?) WHERE id = ?", (amount, asset_id))
+        _insert_saving(conn, day, amount, note, asset_id)
+
+
+def _insert_saving(conn, day, amount, note, asset_id):
+    """Der eigentliche Eintrag, auf einer offenen Verbindung. So kann ihn auch decide_wish
+    benutzen und bleibt dabei in derselben Transaktion."""
+    conn.execute(
+        "INSERT INTO savings (day, amount, note, asset_id) VALUES (?, ?, ?, ?)",
+        (day.isoformat(), amount, note, asset_id),
+    )
+    if asset_id is not None:
+        # MAX(0, ...): Ein Vermögenswert kann nicht unter 0 fallen (siehe CHECK in assets).
+        conn.execute("UPDATE assets SET value = MAX(0, value + ?) WHERE id = ?", (amount, asset_id))
 
 
 def get_savings(db_path=None):
@@ -333,3 +353,49 @@ def delete_saving(saving_id, db_path=None):
             conn.execute("UPDATE assets SET value = MAX(0, value - ?) WHERE id = ?",
                          (row["amount"], row["asset_id"]))
         conn.execute("DELETE FROM savings WHERE id = ?", (saving_id,))
+
+
+def add_wish(name, price, added, db_path=None):
+    """Setzt einen Wunsch auf die Liste. Mit `added` beginnt die Bedenkzeit."""
+    with _connect(db_path) as conn:
+        conn.execute("INSERT INTO wishes (name, price, added) VALUES (?, ?, ?)",
+                     (name, price, added.isoformat()))
+
+
+def get_wishes(db_path=None):
+    """Alle Wünsche, die ältesten zuerst (bei ihnen ist die Bedenkzeit als Erstes vorbei)."""
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, name, price, added, status, decided FROM wishes ORDER BY added, id"
+        ).fetchall()
+    return [{**dict(row), "added": date.fromisoformat(row["added"]),
+             "decided": date.fromisoformat(row["decided"]) if row["decided"] else None} for row in rows]
+
+
+def decide_wish(wish_id, status, day, book=False, asset_id=None, db_path=None):
+    """Hält die Entscheidung fest: status ist "bought" oder "skipped".
+
+    Mit book=True kommt der Betrag ins Sparbuch, beim Verzicht als Einzahlung, beim Kauf als
+    Entnahme, auf Wunsch gleich auf ein Konto gebucht. Alles in EINER Transaktion.
+    Gibt False zurück, wenn schon entschieden wurde (z. B. bei einem Doppelklick).
+    Dann passiert nichts, sonst würde der Betrag zweimal gebucht.
+    """
+    with _connect(db_path) as conn:
+        changed = conn.execute(
+            "UPDATE wishes SET status = ?, decided = ? WHERE id = ? AND status = 'open'",
+            (status, day.isoformat(), wish_id),
+        ).rowcount
+        if not changed:
+            return False
+        if book:
+            wish = conn.execute("SELECT name, price FROM wishes WHERE id = ?", (wish_id,)).fetchone()
+            skipped = status == "skipped"
+            _insert_saving(conn, day, wish["price"] if skipped else -wish["price"],
+                           f"{'Verzichtet' if skipped else 'Gekauft'}: {wish['name']}", asset_id)
+    return True
+
+
+def delete_wish(wish_id, db_path=None):
+    """Löscht einen Wunsch. Ein Sparbuch-Eintrag dazu bleibt bestehen."""
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM wishes WHERE id = ?", (wish_id,))
